@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseFrame | Setup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="noise-layer" aria-hidden="true"></div>
+    <div class="aura aura-a" aria-hidden="true"></div>
+    <div class="aura aura-b" aria-hidden="true"></div>
+
+    <main class="app-shell">
+      <header class="topbar panel">
+        <div>
+          <p class="kicker">Live Routing Guide</p>
+          <h1>PulseFrame Setup</h1>
+        </div>
+        <nav class="topnav" aria-label="Primary">
+          <a href="index.html">Live</a>
+          <a href="instructions.html" aria-current="page">Setup</a>
+        </nav>
+      </header>
+
+      <section class="panel control-panel">
+        <div class="panel-head">
+          <h2>How To Connect Rekordbox</h2>
+          <p>
+            PulseFrame reacts to real-time audio energy and spectrum. It does not read Rekordbox track metadata
+            directly, so clean audio routing is the key to tight visuals.
+          </p>
+        </div>
+
+        <ol class="tips-list">
+          <li>Open Rekordbox and set your master output normally (controller, mixer, or interface).</li>
+          <li>Create a loopback path to your browser: hardware loopback, BlackHole (macOS), or VB-Cable (Windows).</li>
+          <li>In PulseFrame Live page, choose <strong>Input Mode: Live Input</strong> and pick that loopback input device.</li>
+          <li>Press <strong>Start Visuals</strong>, then tune <strong>Beat Sensitivity</strong> and <strong>Energy Boost</strong>.</li>
+          <li>Use <strong>AI Director</strong> for automatic scene switching or lock a scene for specific track moments.</li>
+        </ol>
+      </section>
+
+      <section class="control-layout">
+        <article class="panel tips-panel">
+          <h2>Low Latency Tips</h2>
+          <ul class="tips-list">
+            <li>Disable software effects on the routed input (noise suppression / AGC).</li>
+            <li>Prefer wired audio interfaces over Bluetooth paths.</li>
+            <li>Close unnecessary browser tabs and background apps before performance.</li>
+            <li>Use fullscreen mode for smoother render timing.</li>
+          </ul>
+        </article>
+
+        <article class="panel tips-panel">
+          <h2>MIDI Mapping</h2>
+          <ul class="tips-list">
+            <li>Click <strong>Connect MIDI</strong> in Live mode.</li>
+            <li>Default CC mappings: 1 sensitivity, 2 trail, 3 energy boost, 4 smoothing.</li>
+            <li>CC5 scene select, CC6 palette select, CC7 (high value) manual beat trigger.</li>
+            <li>Use this to ride visual intensity with your controller during transitions.</li>
+          </ul>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

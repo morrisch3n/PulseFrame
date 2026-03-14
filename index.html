@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseFrame | AI VJ</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="noise-layer" aria-hidden="true"></div>
+    <div class="aura aura-a" aria-hidden="true"></div>
+    <div class="aura aura-b" aria-hidden="true"></div>
+
+    <main class="app-shell">
+      <header class="topbar panel">
+        <div>
+          <p class="kicker">Realtime Visual Engine</p>
+          <h1>PulseFrame AI VJ</h1>
+        </div>
+        <nav class="topnav" aria-label="Primary">
+          <a href="index.html" aria-current="page">Live</a>
+          <a href="instructions.html">Setup</a>
+        </nav>
+      </header>
+
+      <section id="stageShell" class="stage-shell panel">
+        <canvas id="vjCanvas" aria-label="Reactive visuals canvas"></canvas>
+
+        <div class="hud">
+          <div class="hud-head">
+            <span id="statusBadge" class="badge badge-idle">Idle</span>
+            <span id="sceneBadge" class="badge">Scene: Pulse Tunnel</span>
+            <span id="bpmReadout" class="badge">-- BPM</span>
+          </div>
+
+          <div class="meter-grid" role="presentation">
+            <div class="meter">
+              <p>Bass</p>
+              <div class="meter-track"><span id="bassFill" class="meter-fill"></span></div>
+            </div>
+            <div class="meter">
+              <p>Mids</p>
+              <div class="meter-track"><span id="midFill" class="meter-fill"></span></div>
+            </div>
+            <div class="meter">
+              <p>Highs</p>
+              <div class="meter-track"><span id="highFill" class="meter-fill"></span></div>
+            </div>
+            <div class="meter">
+              <p>Energy</p>
+              <div class="meter-track"><span id="energyFill" class="meter-fill"></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="control-layout control-layout-single">
+        <form id="controlPanel" class="panel control-panel" novalidate>
+          <div class="panel-head">
+            <h2>Performance Controls</h2>
+            <p>Use a line-in or virtual cable from Rekordbox for live-reactive visuals.</p>
+          </div>
+
+          <div class="field-grid">
+            <label class="field">
+              <span>Input Mode</span>
+              <select id="sourceMode">
+                <option value="device">Live Input (Line-In / Interface / Virtual Cable)</option>
+                <option value="file">Audio File (Loop Test)</option>
+              </select>
+            </label>
+
+            <label id="deviceField" class="field">
+              <span>Input Device</span>
+              <select id="deviceSelect"></select>
+            </label>
+
+            <label id="fileField" class="field" hidden>
+              <span>Audio File</span>
+              <input id="audioFile" type="file" accept="audio/*" />
+            </label>
+
+            <div id="fileTransport" class="file-transport" hidden>
+              <div class="transport-head">
+                <span id="fileName">No file loaded</span>
+                <span id="fileTime">00:00 / 00:00</span>
+              </div>
+              <div class="transport-row">
+                <button id="filePlayPause" type="button" class="btn btn-ghost transport-btn">Pause</button>
+                <input id="fileProgress" type="range" min="0" max="1" step="0.001" value="0" />
+              </div>
+            </div>
+
+            <label class="field">
+              <span>Scene Mode</span>
+              <select id="sceneSelect">
+                <option value="auto">AI Director (Auto Scene Switching)</option>
+                <option value="pulse">Pulse Tunnel</option>
+                <option value="particles">Particle Storm</option>
+                <option value="ribbon">Wave Ribbon</option>
+                <option value="bloom">Orbital Bloom</option>
+                <option value="bassforge">Bass Forge</option>
+                <option value="spectrum">Spectrum Flux</option>
+                <option value="mercury">Mercury Lattice</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Palette</span>
+              <select id="paletteSelect">
+                <option value="solar">Solar Flare</option>
+                <option value="cyan">Cyan Inferno</option>
+                <option value="acid">Acid Chrome</option>
+                <option value="ember">Ember Noir</option>
+                <option value="mono">Monochrome Punch</option>
+                <option value="titanium">Titanium Glass</option>
+                <option value="gallery">Gallery White</option>
+                <option value="obsidian">Obsidian Gold</option>
+                <option value="aurora">Aurora Steel</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="slider-grid">
+            <label class="field slider-field">
+              <div class="field-label">
+                <span>Beat Sensitivity</span>
+                <span class="tooltip">
+                  <button class="tooltip-trigger" type="button" aria-label="Explain Beat Sensitivity" aria-describedby="sensitivityHelp">?</button>
+                  <span id="sensitivityHelp" class="tooltip-bubble" role="tooltip">Controls how easily a beat is detected. Higher values trigger pulses and flashes more often.</span>
+                </span>
+              </div>
+              <input id="sensitivity" type="range" min="0.6" max="1.8" step="0.05" value="1.05" aria-describedby="sensitivityHelp" />
+              <output id="sensitivityValue">1.05</output>
+            </label>
+
+            <label class="field slider-field">
+              <div class="field-label">
+                <span>Smoothing</span>
+                <span class="tooltip">
+                  <button class="tooltip-trigger" type="button" aria-label="Explain Smoothing" aria-describedby="smoothingHelp">?</button>
+                  <span id="smoothingHelp" class="tooltip-bubble" role="tooltip">Averages fast changes in the audio. Higher values feel more fluid; lower values feel sharper and more twitchy.</span>
+                </span>
+              </div>
+              <input id="smoothing" type="range" min="0.2" max="0.95" step="0.01" value="0.74" aria-describedby="smoothingHelp" />
+              <output id="smoothingValue">0.74</output>
+            </label>
+
+            <label class="field slider-field">
+              <div class="field-label">
+                <span>Trail</span>
+                <span class="tooltip">
+                  <button class="tooltip-trigger" type="button" aria-label="Explain Trail" aria-describedby="trailHelp">?</button>
+                  <span id="trailHelp" class="tooltip-bubble" role="tooltip">Determines how long previous frames stay visible. Higher values create longer light streaks and motion blur.</span>
+                </span>
+              </div>
+              <input id="trail" type="range" min="0.03" max="0.35" step="0.01" value="0.12" aria-describedby="trailHelp" />
+              <output id="trailValue">0.12</output>
+            </label>
+
+            <label class="field slider-field">
+              <div class="field-label">
+                <span>Energy Boost</span>
+                <span class="tooltip">
+                  <button class="tooltip-trigger" type="button" aria-label="Explain Energy Boost" aria-describedby="energyBoostHelp">?</button>
+                  <span id="energyBoostHelp" class="tooltip-bubble" role="tooltip">Amplifies spectral contrast and overall impact. Higher values make drops, accents, and motion feel more aggressive.</span>
+                </span>
+              </div>
+              <input id="energyBoost" type="range" min="0.5" max="2.3" step="0.05" value="1.15" aria-describedby="energyBoostHelp" />
+              <output id="energyBoostValue">1.15</output>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Mood Prompt</span>
+            <input id="moodInput" type="text" placeholder="Example: chrome jungle at sunrise" />
+          </label>
+
+          <div class="button-row">
+            <button id="startButton" type="button" class="btn btn-primary">Start Visuals</button>
+            <button id="stopButton" type="button" class="btn btn-secondary">Stop</button>
+            <button id="applyMoodButton" type="button" class="btn btn-ghost">Apply Mood</button>
+            <button id="shuffleButton" type="button" class="btn btn-ghost">Shuffle Look</button>
+            <button id="connectMidiButton" type="button" class="btn btn-ghost">Connect MIDI</button>
+            <button id="fullscreenButton" type="button" class="btn btn-ghost">Fullscreen</button>
+          </div>
+
+          <div class="metrics-row" aria-label="Live audio metrics">
+            <span class="metric-pill">Volume <strong id="volumeValue">0.00</strong></span>
+            <span class="metric-pill">Flux <strong id="fluxValue">0.00</strong></span>
+            <span class="metric-pill">Latency <strong id="latencyValue">-- ms</strong></span>
+          </div>
+
+          <p id="messageLine" class="message" role="status" aria-live="polite"></p>
+          <p id="midiStatus" class="message midi-status" role="status" aria-live="polite">MIDI not connected.</p>
+        </form>
+
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
