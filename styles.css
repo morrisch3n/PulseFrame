@@ -336,6 +336,24 @@ h3 {
   gap: 0.6rem;
 }
 
+.preset-panel {
+  margin-top: 0.78rem;
+  padding: 0.82rem 0.9rem 0.86rem;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 0.6rem;
+}
+
+.preset-actions {
+  margin-top: 0.62rem;
+}
+
 .field-label {
   display: inline-flex;
   align-items: center;
@@ -349,58 +367,150 @@ h3 {
 
 .tooltip {
   position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
+  isolation: isolate;
+}
+
+.tooltip:hover,
+.tooltip:focus-within {
+  z-index: 30;
 }
 
 .tooltip-trigger {
+  --tooltip-trigger-lift: -0.02rem;
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.05rem;
-  height: 1.05rem;
+  width: 0.92rem;
+  height: 0.92rem;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  -webkit-backdrop-filter: blur(14px) saturate(132%);
+  backdrop-filter: blur(14px) saturate(132%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.14);
+  color: rgba(244, 248, 255, 0.88);
   font: inherit;
-  font-size: 0.66rem;
-  font-weight: 700;
-  line-height: 1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 0.9;
   cursor: help;
+  transform: translateY(var(--tooltip-trigger-lift));
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease,
+    color 160ms ease;
 }
 
-.tooltip-trigger:hover {
-  background: rgba(255, 255, 255, 0.12);
+.tooltip-trigger::before {
+  content: "";
+  position: absolute;
+  inset: 0.07rem;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0));
+  opacity: 0.56;
+  pointer-events: none;
+}
+
+.tooltip-trigger:hover,
+.tooltip:focus-within .tooltip-trigger {
+  transform: translateY(calc(var(--tooltip-trigger-lift) - 1px));
+  border-color: rgba(255, 255, 255, 0.2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 14px rgba(0, 0, 0, 0.16);
+  color: rgba(255, 255, 255, 0.96);
 }
 
 .tooltip-bubble {
   position: absolute;
-  left: 0;
-  top: calc(100% + 0.48rem);
+  left: -0.2rem;
+  top: calc(100% + 0.62rem);
   z-index: 12;
-  width: min(250px, calc(100vw - 3rem));
-  padding: 0.62rem 0.68rem;
-  border-radius: 12px;
+  overflow: hidden;
+  width: min(244px, calc(100vw - 3rem));
+  padding: 0.7rem 0.76rem;
+  border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(8, 12, 22, 0.96);
-  box-shadow: 0 18px 32px rgba(0, 0, 0, 0.32);
-  color: var(--text-soft);
-  font-size: 0.72rem;
-  line-height: 1.48;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04)),
+    rgba(14, 20, 32, 0.5);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 16px 32px rgba(0, 0, 0, 0.18),
+    0 4px 10px rgba(0, 0, 0, 0.07);
+  color: rgba(232, 237, 246, 0.9);
+  font-size: 0.7rem;
+  line-height: 1.46;
+  letter-spacing: 0.008em;
   opacity: 0;
   visibility: hidden;
-  transform: translateY(-4px);
-  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+  transform: translateY(-6px) scale(0.985);
+  transform-origin: top left;
+  transition:
+    opacity 170ms ease,
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 170ms ease;
   pointer-events: none;
+}
+
+.tooltip-bubble::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0));
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+.tooltip-bubble::after {
+  content: "";
+  position: absolute;
+  top: -0.34rem;
+  left: 0.76rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(31, 39, 54, 0.68);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  backdrop-filter: blur(14px) saturate(145%);
+  transform: rotate(45deg);
 }
 
 .tooltip:hover .tooltip-bubble,
 .tooltip:focus-within .tooltip-bubble {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tooltip-trigger {
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: none;
+  }
+
+  .tooltip-bubble {
+    background: rgba(13, 17, 26, 0.96);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2);
+  }
+
+  .tooltip-bubble::after {
+    background: rgba(13, 17, 26, 0.96);
+  }
 }
 
 .field {
@@ -437,6 +547,13 @@ input[type="range"] {
 
 .slider-field {
   position: relative;
+  overflow: visible;
+  z-index: 0;
+}
+
+.slider-field:hover,
+.slider-field:focus-within {
+  z-index: 18;
 }
 
 output {
@@ -536,10 +653,6 @@ button:focus-visible {
 
 .message-success {
   color: var(--ok);
-}
-
-.midi-status {
-  margin-top: 0.3rem;
 }
 
 .tips-panel {
@@ -646,6 +759,9 @@ code {
   .meter-grid,
   .field-grid,
   .slider-grid,
+  .preset-grid {
+    grid-template-columns: 1fr;
+  }
 
   .button-row .btn {
     flex: 1 1 44%;

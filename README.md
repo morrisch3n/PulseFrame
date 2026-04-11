@@ -1,26 +1,25 @@
-# PulseFrame AI VJ
+# PulseFrame
 
-PulseFrame AI VJ is a browser-based live visuals engine designed for DJ sets and audio-reactive performances. It listens to either a live audio input or a test audio file, analyzes the signal in real time with the Web Audio API, and renders animated scenes on an HTML canvas.
+PulseFrame is a browser-based live visuals engine for audio-reactive performances and experiments. It listens to either a live audio input or a test audio file, analyzes the signal in real time with the Web Audio API, and renders animated scenes on an HTML canvas.
 
 The project is intentionally lightweight: no build step, no framework, and no backend. It can be deployed as a static site on GitHub Pages or any HTTPS static host.
 
 ## Overview
 
-PulseFrame is structured as a single-page visual performance app with a separate setup guide:
+PulseFrame is structured as a single-page visual performance app with a separate guide page:
 
 - `index.html`: main live performance UI
-- `instructions.html`: routing and setup guide for Rekordbox / loopback audio
+- `instructions.html`: usage guide for live input and visual controls
 - `styles.css`: visual system and responsive layout
-- `app.js`: audio engine, UI wiring, scene director, MIDI handling, and canvas renderer
+- `app.js`: audio engine, UI wiring, scene director, and canvas renderer
 
 ## Features
 
-- Real-time audio-reactive visuals using microphone, line-in, interface, or virtual cable input
+- Real-time audio-reactive visuals using microphone, line-in, interface, or loopback input
 - Audio file playback mode for testing loops without external hardware
 - Multiple visual scenes with manual selection or automatic scene switching
 - Palette switching and mood-based style seeding
 - On-screen HUD for bass, mids, highs, energy, BPM, volume, flux, and latency
-- Web MIDI control mapping for live performance
 - Keyboard shortcuts for scene switching, fullscreen, and manual beat triggers
 - Fullscreen stage mode for projection or live output
 
@@ -35,7 +34,7 @@ The app is built as four cooperating layers:
    `app.js` creates an `AudioContext`, connects either a `MediaStreamSource` or `MediaElementSource`, and feeds the signal into an `AnalyserNode`.
 
 3. Director/state layer
-   Runtime state stores current settings, analyzed audio features, active scene selection, beat history, BPM estimate, prompt-derived styling state, and MIDI connections.
+   Runtime state stores current settings, analyzed audio features, active scene selection, beat history, BPM estimate, and prompt-derived styling state.
 
 4. Rendering layer
    A continuous `requestAnimationFrame` loop renders the selected scene onto the canvas, then applies overlays, text bursts, vignette effects, and HUD updates.
@@ -53,7 +52,7 @@ flowchart LR
   F --> G
   G --> H["Canvas scene renderer"]
   H --> I["HUD + overlays + fullscreen output"]
-  J["MIDI / keyboard / UI controls"] --> G
+  J["Keyboard / UI controls"] --> G
   J --> H
 ```
 
@@ -64,7 +63,7 @@ flowchart LR
 At the top of `app.js`, the app collects DOM references into a single `ui` object and defines:
 
 - `sceneNames`: scene id to label mapping
-- `scenePool`: scene ids available to the auto director and MIDI selection
+- `scenePool`: scene ids available to the auto director
 - `palettes`: reusable color systems
 - `state`: all runtime state for rendering, audio, transport, BPM, and controls
 
@@ -100,7 +99,7 @@ Beat detection is based on dynamic energy plus spectral flux, not on track metad
 - positive spectral change (`flux`) is used as a second gate
 - beat intervals are smoothed and normalized into a stable BPM estimate
 
-This makes the visuals react to real signal changes without requiring Rekordbox integration.
+This makes the visuals react to real signal changes without requiring track metadata.
 
 ### 4. Scene director
 
@@ -114,9 +113,9 @@ The scene system supports:
 In auto mode, `chooseSceneFromFeatures()` scores scenes against current audio features. For example:
 
 - bass-heavy material favors `Bass Forge` or `Pulse Tunnel`
-- mid-heavy material favors `Mid Weave`
-- transient/high-frequency material favors `High Spark`
-- mixed/high-motion passages can favor `Spectrum Flux`, `Topology Weave`, or `Mercury Lattice`
+- mid-heavy material favors `Wave Ribbon`
+- transient/high-frequency material can favor `Particle Storm`
+- mixed/high-motion passages can favor `Spectrum Flux` or `Mercury Lattice`
 
 ### 5. Renderer
 
@@ -136,14 +135,9 @@ Each visual mode is implemented as its own draw function, such as:
 - `drawPulseTunnel()`
 - `drawParticleStorm()`
 - `drawWaveRibbon()`
-- `drawGlitchGrid()`
 - `drawOrbitalBloom()`
 - `drawBassForge()`
-- `drawMidWeave()`
-- `drawHighSpark()`
 - `drawSpectrumFlux()`
-- `drawTopologyWeave()`
-- `drawHarmonicLattice()`
 - `drawMercuryLattice()`
 
 This makes the renderer easy to extend: add a scene function, register it in `sceneNames` and `scenePool`, then route it in `drawActiveScene()`.
@@ -155,31 +149,15 @@ Live interaction is handled through:
 - control panel events in `bindEvents()`
 - keyboard shortcuts in `handleKeydown()`
 - fullscreen toggling in `toggleFullscreen()`
-- Web MIDI mapping via `connectMidi()` and `handleMidiMessage()`
-
-Current MIDI mappings:
-
-- CC1: sensitivity
-- CC2: trail
-- CC3: energy boost
-- CC4: smoothing
-- CC5: scene select
-- CC6: palette select
-- CC7: manual beat trigger
 
 ## Scene List
 
 - `Pulse Tunnel`
 - `Particle Storm`
 - `Wave Ribbon`
-- `Glitch Grid`
 - `Orbital Bloom`
 - `Bass Forge`
-- `Mid Weave`
-- `High Spark`
 - `Spectrum Flux`
-- `Topology Weave`
-- `Harmonic Lattice`
 - `Mercury Lattice`
 
 ## File Structure
@@ -221,9 +199,9 @@ For live input mode, deploy over HTTPS so browser media permissions work correct
 
 ## Recommended Browser Support
 
-- Chrome / Edge: best support for Web Audio, Fullscreen API, and Web MIDI
-- Safari: Web Audio works, but Web MIDI support is limited
-- Firefox: audio and canvas should work, but MIDI support depends on platform/browser support
+- Chrome / Edge: best support for Web Audio and Fullscreen API
+- Safari: Web Audio works, but device enumeration behavior is more limited
+- Firefox: audio and canvas should work, though device and permission behavior may vary
 
 ## Performance Notes
 
@@ -232,16 +210,16 @@ For live input mode, deploy over HTTPS so browser media permissions work correct
 - Fullscreen mode helps reduce layout overhead during performance
 - Closing other heavy browser tabs improves animation stability
 
-## Rekordbox Setup Model
+## Audio Input Model
 
-PulseFrame does not read Rekordbox track metadata directly. Instead, it reacts to the routed master audio signal.
+PulseFrame does not rely on track metadata. It reacts directly to the incoming audio signal.
 
 Typical setup:
 
-1. Rekordbox outputs to controller, mixer, interface, or virtual cable
-2. Loopback or virtual cable exposes that signal as an input device
-3. PulseFrame selects that input device in Live Input mode
-4. The analyzer converts signal changes into visual movement and scene switching
+1. Choose `Live Input` to analyze a microphone, interface, or loopback source
+2. Or choose `Audio File` to test visuals with a local sound file
+3. PulseFrame analyzes frequency balance, energy, flux, and waveform changes
+4. Those features drive motion, color, pulses, and scene switching
 
 ## Future Extension Points
 
@@ -251,6 +229,14 @@ Typical setup:
 - Add OSC, DMX, or lighting sync integrations
 - Add recording/export support for rendered visuals
 
+## Contributing
+
+Contributions are welcome. See `CONTRIBUTING.md` for development setup, testing expectations, and pull request guidelines.
+
+## Security
+
+Please review `SECURITY.md` before reporting sensitive issues.
+
 ## License
 
-No license file is included yet. Add one before publishing publicly on GitHub if you want to define reuse terms.
+This project is licensed under the MIT License. See `LICENSE` for details.

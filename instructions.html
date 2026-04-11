@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PulseFrame | Setup</title>
+    <title>PulseFrame | Guide</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -20,30 +20,30 @@
     <main class="app-shell">
       <header class="topbar panel">
         <div>
-          <p class="kicker">Live Routing Guide</p>
-          <h1>PulseFrame Setup</h1>
+          <p class="kicker">Audio Reactive Guide</p>
+          <h1>PulseFrame Guide</h1>
         </div>
         <nav class="topnav" aria-label="Primary">
           <a href="index.html">Live</a>
-          <a href="instructions.html" aria-current="page">Setup</a>
+          <a href="instructions.html" aria-current="page">Guide</a>
         </nav>
       </header>
 
       <section class="panel control-panel">
         <div class="panel-head">
-          <h2>How To Connect Rekordbox</h2>
+          <h2>How It Works</h2>
           <p>
-            PulseFrame reacts to real-time audio energy and spectrum. It does not read Rekordbox track metadata
-            directly, so clean audio routing is the key to tight visuals.
+            PulseFrame listens to live audio or a loaded audio file, analyzes its energy and spectrum in real time,
+            and turns those changes into motion, color, and scene changes on the canvas.
           </p>
         </div>
 
         <ol class="tips-list">
-          <li>Open Rekordbox and set your master output normally (controller, mixer, or interface).</li>
-          <li>Create a loopback path to your browser: hardware loopback, BlackHole (macOS), or VB-Cable (Windows).</li>
-          <li>In PulseFrame Live page, choose <strong>Input Mode: Live Input</strong> and pick that loopback input device.</li>
-          <li>Press <strong>Start Visuals</strong>, then tune <strong>Beat Sensitivity</strong> and <strong>Energy Boost</strong>.</li>
-          <li>Use <strong>AI Director</strong> for automatic scene switching or lock a scene for specific track moments.</li>
+          <li>Open the Live page and choose either <strong>Live Input</strong> or <strong>Audio File</strong>.</li>
+          <li>If you use live input, pick the device that carries the sound you want to visualize.</li>
+          <li>Press <strong>Start Visuals</strong> to begin analysis and rendering.</li>
+          <li>Tune <strong>Beat Sensitivity</strong>, <strong>Smoothing</strong>, <strong>Trail</strong>, and <strong>Energy Boost</strong> for the response you want.</li>
+          <li>Use <strong>AI Director</strong> for automatic scene switching or select a scene manually.</li>
         </ol>
       </section>
 
@@ -51,20 +51,20 @@
         <article class="panel tips-panel">
           <h2>Low Latency Tips</h2>
           <ul class="tips-list">
-            <li>Disable software effects on the routed input (noise suppression / AGC).</li>
-            <li>Prefer wired audio interfaces over Bluetooth paths.</li>
+            <li>Disable software effects on the input when possible, especially noise suppression and AGC.</li>
+            <li>Prefer wired audio interfaces over Bluetooth for steadier timing.</li>
             <li>Close unnecessary browser tabs and background apps before performance.</li>
             <li>Use fullscreen mode for smoother render timing.</li>
           </ul>
         </article>
 
         <article class="panel tips-panel">
-          <h2>MIDI Mapping</h2>
+          <h2>Controls Overview</h2>
           <ul class="tips-list">
-            <li>Click <strong>Connect MIDI</strong> in Live mode.</li>
-            <li>Default CC mappings: 1 sensitivity, 2 trail, 3 energy boost, 4 smoothing.</li>
-            <li>CC5 scene select, CC6 palette select, CC7 (high value) manual beat trigger.</li>
-            <li>Use this to ride visual intensity with your controller during transitions.</li>
+            <li><strong>Beat Sensitivity</strong> changes how easily pulses and accents are detected.</li>
+            <li><strong>Smoothing</strong> controls whether motion feels fluid or sharp.</li>
+            <li><strong>Trail</strong> adjusts how long previous frames stay visible.</li>
+            <li><strong>Energy Boost</strong> amplifies the visual response to incoming sound.</li>
           </ul>
         </article>
       </section>

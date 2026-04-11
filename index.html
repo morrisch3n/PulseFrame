@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PulseFrame | AI VJ</title>
+    <title>PulseFrame</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -21,11 +21,11 @@
       <header class="topbar panel">
         <div>
           <p class="kicker">Realtime Visual Engine</p>
-          <h1>PulseFrame AI VJ</h1>
+          <h1>PulseFrame</h1>
         </div>
         <nav class="topnav" aria-label="Primary">
           <a href="index.html" aria-current="page">Live</a>
-          <a href="instructions.html">Setup</a>
+          <a href="instructions.html">Guide</a>
         </nav>
       </header>
 
@@ -64,15 +64,15 @@
         <form id="controlPanel" class="panel control-panel" novalidate>
           <div class="panel-head">
             <h2>Performance Controls</h2>
-            <p>Use a line-in or virtual cable from Rekordbox for live-reactive visuals.</p>
+            <p>Feed in live sound or an audio file, then shape how the visuals respond.</p>
           </div>
 
           <div class="field-grid">
             <label class="field">
               <span>Input Mode</span>
               <select id="sourceMode">
-                <option value="device">Live Input (Line-In / Interface / Virtual Cable)</option>
-                <option value="file">Audio File (Loop Test)</option>
+                <option value="device">Live Input (Microphone / Interface / Loopback)</option>
+                <option value="file">Audio File (Test Playback)</option>
               </select>
             </label>
 
@@ -136,8 +136,8 @@
                   <span id="sensitivityHelp" class="tooltip-bubble" role="tooltip">Controls how easily a beat is detected. Higher values trigger pulses and flashes more often.</span>
                 </span>
               </div>
-              <input id="sensitivity" type="range" min="0.6" max="1.8" step="0.05" value="1.05" aria-describedby="sensitivityHelp" />
-              <output id="sensitivityValue">1.05</output>
+              <input id="sensitivity" type="range" min="0" max="1" step="0.001" value="0.086" aria-describedby="sensitivityHelp" />
+              <output id="sensitivityValue">1.050</output>
             </label>
 
             <label class="field slider-field">
@@ -148,8 +148,8 @@
                   <span id="smoothingHelp" class="tooltip-bubble" role="tooltip">Averages fast changes in the audio. Higher values feel more fluid; lower values feel sharper and more twitchy.</span>
                 </span>
               </div>
-              <input id="smoothing" type="range" min="0.2" max="0.95" step="0.01" value="0.74" aria-describedby="smoothingHelp" />
-              <output id="smoothingValue">0.74</output>
+              <input id="smoothing" type="range" min="0" max="1" step="0.001" value="0.482" aria-describedby="smoothingHelp" />
+              <output id="smoothingValue">0.740</output>
             </label>
 
             <label class="field slider-field">
@@ -182,12 +182,33 @@
             <input id="moodInput" type="text" placeholder="Example: chrome jungle at sunrise" />
           </label>
 
+          <section class="preset-panel" aria-label="Preset controls">
+            <div class="preset-grid">
+              <label class="field">
+                <span>Preset Name</span>
+                <input id="presetName" type="text" placeholder="e.g. Mercury Build" />
+              </label>
+
+              <label class="field">
+                <span>Saved Presets</span>
+                <select id="presetSelect">
+                  <option value="">No presets saved</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="button-row preset-actions">
+              <button id="savePresetButton" type="button" class="btn btn-ghost">Save Preset</button>
+              <button id="loadPresetButton" type="button" class="btn btn-ghost" disabled>Load Preset</button>
+              <button id="deletePresetButton" type="button" class="btn btn-ghost" disabled>Delete Preset</button>
+            </div>
+          </section>
+
           <div class="button-row">
             <button id="startButton" type="button" class="btn btn-primary">Start Visuals</button>
             <button id="stopButton" type="button" class="btn btn-secondary">Stop</button>
             <button id="applyMoodButton" type="button" class="btn btn-ghost">Apply Mood</button>
             <button id="shuffleButton" type="button" class="btn btn-ghost">Shuffle Look</button>
-            <button id="connectMidiButton" type="button" class="btn btn-ghost">Connect MIDI</button>
             <button id="fullscreenButton" type="button" class="btn btn-ghost">Fullscreen</button>
           </div>
 
@@ -198,7 +219,6 @@
           </div>
 
           <p id="messageLine" class="message" role="status" aria-live="polite"></p>
-          <p id="midiStatus" class="message midi-status" role="status" aria-live="polite">MIDI not connected.</p>
         </form>
 
       </section>

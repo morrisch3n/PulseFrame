@@ -15,6 +15,8 @@ const ui = {
   sceneSelect: document.getElementById("sceneSelect"),
   paletteSelect: document.getElementById("paletteSelect"),
   moodInput: document.getElementById("moodInput"),
+  presetName: document.getElementById("presetName"),
+  presetSelect: document.getElementById("presetSelect"),
   sensitivity: document.getElementById("sensitivity"),
   smoothing: document.getElementById("smoothing"),
   trail: document.getElementById("trail"),
@@ -27,10 +29,11 @@ const ui = {
   stopButton: document.getElementById("stopButton"),
   applyMoodButton: document.getElementById("applyMoodButton"),
   shuffleButton: document.getElementById("shuffleButton"),
-  connectMidiButton: document.getElementById("connectMidiButton"),
+  savePresetButton: document.getElementById("savePresetButton"),
+  loadPresetButton: document.getElementById("loadPresetButton"),
+  deletePresetButton: document.getElementById("deletePresetButton"),
   fullscreenButton: document.getElementById("fullscreenButton"),
   messageLine: document.getElementById("messageLine"),
-  midiStatus: document.getElementById("midiStatus"),
   statusBadge: document.getElementById("statusBadge"),
   sceneBadge: document.getElementById("sceneBadge"),
   bpmReadout: document.getElementById("bpmReadout"),
@@ -64,6 +67,21 @@ const scenePool = [
   "spectrum",
   "mercury",
 ];
+
+const PRESET_STORAGE_KEY = "aivj_visual_presets_v1";
+
+const controlCurves = {
+  sensitivity: {
+    min: 0.6,
+    max: 1.8,
+    exponent: 0.4,
+  },
+  smoothing: {
+    min: 0.2,
+    max: 0.95,
+    exponent: 0.45,
+  },
+};
 
 const palettes = {
   solar: {
@@ -161,9 +179,10 @@ const state = {
   prevFreqData: null,
   lastHudAt: 0,
   lastTransportUiAt: 0,
+  presets: [],
   settings: {
-    sensitivity: Number.parseFloat(ui.sensitivity.value),
-    smoothing: Number.parseFloat(ui.smoothing.value),
+    sensitivity: sliderProgressToValue(ui.sensitivity.value, controlCurves.sensitivity),
+    smoothing: sliderProgressToValue(ui.smoothing.value, controlCurves.smoothing),
     trail: Number.parseFloat(ui.trail.value),
     energyBoost: Number.parseFloat(ui.energyBoost.value),
   },
@@ -175,8 +194,6 @@ const state = {
     flux: 0,
     rms: 0,
   },
-  midiAccess: null,
-  midiInputsConnected: 0,
 };
 
 function clamp(value, min, max) {
@@ -185,6 +202,33 @@ function clamp(value, min, max) {
 
 function randomBetween(min, max) {
   return min + Math.random() * (max - min);
+}
+
+function sliderProgressToValue(rawValue, curve) {
+  const progress = clamp(Number.parseFloat(rawValue) || 0, 0, 1);
+  return curve.min + Math.pow(progress, curve.exponent) * (curve.max - curve.min);
+}
+
+function valueToSliderProgress(actualValue, curve) {
+  const normalized = (clamp(actualValue, curve.min, curve.max) - curve.min) / (curve.max - curve.min);
+  return Math.pow(normalized, 1 / curve.exponent);
+}
+
+function setCurveSliderValue(input, actualValue, curve) {
+  input.value = valueToSliderProgress(actualValue, curve).toFixed(3);
+}
+
+function getBalancedBandLevels() {
+  const bass = clamp(Math.pow(state.features.bass, 1.16) * 0.94, 0, 1);
+  const mid = clamp(Math.pow(state.features.mid, 0.9) * 1.08, 0, 1);
+  const high = clamp(Math.pow(state.features.high, 0.78) * 1.1 + state.features.flux * 0.04, 0, 1);
+
+  return {
+    bass,
+    mid,
+    high,
+    rms: state.features.rms,
+  };
 }
 
 function average(numbers) {
@@ -334,6 +378,236 @@ function applyPaletteToUi() {
   document.documentElement.style.setProperty("--accent-alt", palette.accentC);
 }
 
+function getPresetStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function setPresetControlsEnabled(enabled) {
+  ui.presetName.disabled = !enabled;
+  ui.presetSelect.disabled = !enabled;
+  ui.savePresetButton.disabled = !enabled;
+  if (!enabled) {
+    ui.loadPresetButton.disabled = true;
+    ui.deletePresetButton.disabled = true;
+  }
+}
+
+function updatePresetActionState() {
+  const hasSelection = Boolean(ui.presetSelect.value);
+  ui.loadPresetButton.disabled = !hasSelection;
+  ui.deletePresetButton.disabled = !hasSelection;
+}
+
+function normalizePresetEntry(entry) {
+  if (!entry || typeof entry.name !== "string") return null;
+  const name = entry.name.trim();
+  if (!name) return null;
+
+  const data = entry.data && typeof entry.data === "object" ? entry.data : {};
+  const normalizedScene = data.scene === "mercurylab" ? "mercury" : data.scene;
+  return {
+    name,
+    updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
+    data: {
+      scene: typeof normalizedScene === "string" && sceneNames[normalizedScene] ? normalizedScene : "auto",
+      palette: typeof data.palette === "string" && palettes[data.palette] ? data.palette : "solar",
+      mood: typeof data.mood === "string" ? data.mood : "",
+      sensitivity: typeof data.sensitivity === "string" ? data.sensitivity : ui.sensitivity.value,
+      smoothing: typeof data.smoothing === "string" ? data.smoothing : ui.smoothing.value,
+      trail: typeof data.trail === "string" ? data.trail : ui.trail.value,
+      energyBoost: typeof data.energyBoost === "string" ? data.energyBoost : ui.energyBoost.value,
+    },
+  };
+}
+
+function renderPresetOptions(selectedName = "") {
+  ui.presetSelect.innerHTML = "";
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = state.presets.length ? "Select saved preset" : "No presets saved";
+  ui.presetSelect.appendChild(placeholder);
+
+  state.presets.forEach((preset) => {
+    const option = document.createElement("option");
+    option.value = preset.name;
+    option.textContent = preset.name;
+    ui.presetSelect.appendChild(option);
+  });
+
+  if (state.presets.some((preset) => preset.name === selectedName)) {
+    ui.presetSelect.value = selectedName;
+  } else {
+    ui.presetSelect.value = "";
+  }
+
+  updatePresetActionState();
+}
+
+function persistPresets() {
+  const storage = getPresetStorage();
+  if (!storage) return false;
+
+  try {
+    storage.setItem(PRESET_STORAGE_KEY, JSON.stringify(state.presets));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadPresetsFromStorage() {
+  const storage = getPresetStorage();
+  if (!storage) {
+    setPresetControlsEnabled(false);
+    ui.presetSelect.innerHTML = '<option value="">Presets unavailable</option>';
+    return;
+  }
+
+  setPresetControlsEnabled(true);
+
+  try {
+    const parsed = JSON.parse(storage.getItem(PRESET_STORAGE_KEY) || "[]");
+    const entries = Array.isArray(parsed) ? parsed : [];
+    state.presets = entries
+      .map(normalizePresetEntry)
+      .filter(Boolean)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    state.presets = [];
+  }
+
+  renderPresetOptions();
+}
+
+function captureCurrentPresetData() {
+  return {
+    scene: ui.sceneSelect.value,
+    palette: ui.paletteSelect.value,
+    mood: ui.moodInput.value.trim(),
+    sensitivity: ui.sensitivity.value,
+    smoothing: ui.smoothing.value,
+    trail: ui.trail.value,
+    energyBoost: ui.energyBoost.value,
+  };
+}
+
+function applyPresetData(data) {
+  if (typeof data.scene === "string" && sceneNames[data.scene]) {
+    ui.sceneSelect.value = data.scene;
+  }
+  if (typeof data.palette === "string" && palettes[data.palette]) {
+    ui.paletteSelect.value = data.palette;
+  }
+  if (typeof data.mood === "string") {
+    ui.moodInput.value = data.mood;
+  }
+  if (typeof data.sensitivity === "string") {
+    ui.sensitivity.value = data.sensitivity;
+  }
+  if (typeof data.smoothing === "string") {
+    ui.smoothing.value = data.smoothing;
+  }
+  if (typeof data.trail === "string") {
+    ui.trail.value = data.trail;
+  }
+  if (typeof data.energyBoost === "string") {
+    ui.energyBoost.value = data.energyBoost;
+  }
+
+  syncSettingsFromSliders();
+  applyPaletteToUi();
+  updateSceneBadge();
+}
+
+function saveCurrentPreset() {
+  if (!getPresetStorage()) {
+    setMessage("Presets are unavailable in this browser.", "error");
+    return;
+  }
+
+  const name = ui.presetName.value.trim();
+  if (!name) {
+    setMessage("Enter a preset name first.", "error");
+    return;
+  }
+
+  const nextEntry = {
+    name,
+    updatedAt: Date.now(),
+    data: captureCurrentPresetData(),
+  };
+
+  const existingIndex = state.presets.findIndex((preset) => preset.name.toLowerCase() === name.toLowerCase());
+  if (existingIndex !== -1) {
+    state.presets.splice(existingIndex, 1);
+  }
+  state.presets.unshift(nextEntry);
+
+  if (!persistPresets()) {
+    setMessage("Unable to save the preset to local storage.", "error");
+    return;
+  }
+
+  renderPresetOptions(name);
+  ui.presetName.value = name;
+  setMessage('Preset saved: "' + name + '"', "success");
+}
+
+function loadSelectedPreset() {
+  const name = ui.presetSelect.value;
+  if (!name) {
+    setMessage("Choose a preset to load.", "error");
+    return;
+  }
+
+  const preset = state.presets.find((entry) => entry.name === name);
+  if (!preset) {
+    setMessage("Preset not found.", "error");
+    return;
+  }
+
+  applyPresetData(preset.data);
+  ui.presetName.value = preset.name;
+  renderPresetOptions(preset.name);
+  setMessage('Preset loaded: "' + preset.name + '"', "success");
+}
+
+function deleteSelectedPreset() {
+  if (!getPresetStorage()) {
+    setMessage("Presets are unavailable in this browser.", "error");
+    return;
+  }
+
+  const name = ui.presetSelect.value || ui.presetName.value.trim();
+  if (!name) {
+    setMessage("Choose a preset to delete.", "error");
+    return;
+  }
+
+  const nextPresets = state.presets.filter((preset) => preset.name !== name);
+  if (nextPresets.length === state.presets.length) {
+    setMessage("Preset not found.", "error");
+    return;
+  }
+
+  state.presets = nextPresets;
+  if (!persistPresets()) {
+    setMessage("Unable to delete the preset from local storage.", "error");
+    return;
+  }
+
+  if (ui.presetName.value.trim().toLowerCase() === name.toLowerCase()) {
+    ui.presetName.value = "";
+  }
+  renderPresetOptions();
+  setMessage('Preset deleted: "' + name + '"', "success");
+}
+
 function setMessage(message, tone = "neutral") {
   ui.messageLine.textContent = message;
   ui.messageLine.classList.toggle("message-error", tone === "error");
@@ -394,15 +668,15 @@ function updateSourceFields() {
 }
 
 function setSliderOutputs() {
-  ui.sensitivityValue.value = state.settings.sensitivity.toFixed(2);
-  ui.smoothingValue.value = state.settings.smoothing.toFixed(2);
+  ui.sensitivityValue.value = state.settings.sensitivity.toFixed(3);
+  ui.smoothingValue.value = state.settings.smoothing.toFixed(3);
   ui.trailValue.value = state.settings.trail.toFixed(2);
   ui.energyBoostValue.value = state.settings.energyBoost.toFixed(2);
 }
 
 function syncSettingsFromSliders() {
-  state.settings.sensitivity = Number.parseFloat(ui.sensitivity.value);
-  state.settings.smoothing = Number.parseFloat(ui.smoothing.value);
+  state.settings.sensitivity = sliderProgressToValue(ui.sensitivity.value, controlCurves.sensitivity);
+  state.settings.smoothing = sliderProgressToValue(ui.smoothing.value, controlCurves.smoothing);
   state.settings.trail = Number.parseFloat(ui.trail.value);
   state.settings.energyBoost = Number.parseFloat(ui.energyBoost.value);
   if (state.analyser) {
@@ -1076,37 +1350,54 @@ function drawSpectrumFlux(timeStamp, palette) {
   ctx.restore();
 }
 
-function drawBandReactOverlay(timeStamp, palette) {
+function drawBandReactOverlay(timeStamp, palette, levels = state.features, options = {}) {
   const centerX = state.width / 2;
   const centerY = state.height / 2;
+  const {
+    bassBaseRadius = 40,
+    midBaseRadius = 50,
+    highBaseRadius = 60,
+    bassRadiusScale = 230,
+    midRadiusScale = 250,
+    highRadiusScale = 280,
+    bassLineBase = 1.4,
+    bassLineScale = 5,
+    midLineBase = 1.2,
+    midLineScale = 4,
+    highLineBase = 1,
+    highLineScale = 3.8,
+    midWave = 12,
+    highWave = 16,
+    showFlash = true,
+  } = options;
 
-  const bassRadius = 40 + state.features.bass * 230;
-  const midRadius = 50 + state.features.mid * 250;
-  const highRadius = 60 + state.features.high * 280;
+  const bassRadius = bassBaseRadius + levels.bass * bassRadiusScale;
+  const midRadius = midBaseRadius + levels.mid * midRadiusScale;
+  const highRadius = highBaseRadius + levels.high * highRadiusScale;
 
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
 
   ctx.beginPath();
   ctx.arc(centerX, centerY, bassRadius, 0, Math.PI * 2);
-  ctx.lineWidth = 1.4 + state.features.bass * 5;
-  ctx.strokeStyle = colorWithAlpha(palette.accentA, clamp(0.12 + state.features.bass * 0.42, 0, 0.75));
+  ctx.lineWidth = bassLineBase + levels.bass * bassLineScale;
+  ctx.strokeStyle = colorWithAlpha(palette.accentA, clamp(0.12 + levels.bass * 0.42, 0, 0.75));
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(centerX, centerY, midRadius + Math.sin(timeStamp * 0.0018) * 12, 0, Math.PI * 2);
-  ctx.lineWidth = 1.2 + state.features.mid * 4;
-  ctx.strokeStyle = colorWithAlpha(palette.accentB, clamp(0.12 + state.features.mid * 0.42, 0, 0.75));
+  ctx.arc(centerX, centerY, midRadius + Math.sin(timeStamp * 0.0018) * midWave, 0, Math.PI * 2);
+  ctx.lineWidth = midLineBase + levels.mid * midLineScale;
+  ctx.strokeStyle = colorWithAlpha(palette.accentB, clamp(0.12 + levels.mid * 0.42, 0, 0.75));
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(centerX, centerY, highRadius + Math.cos(timeStamp * 0.0024) * 16, 0, Math.PI * 2);
-  ctx.lineWidth = 1 + state.features.high * 3.8;
-  ctx.strokeStyle = colorWithAlpha(palette.accentC, clamp(0.12 + state.features.high * 0.42, 0, 0.75));
+  ctx.arc(centerX, centerY, highRadius + Math.cos(timeStamp * 0.0024) * highWave, 0, Math.PI * 2);
+  ctx.lineWidth = highLineBase + levels.high * highLineScale;
+  ctx.strokeStyle = colorWithAlpha(palette.accentC, clamp(0.12 + levels.high * 0.42, 0, 0.75));
   ctx.stroke();
 
-  const flash = clamp(state.features.rms * 0.1 + state.beatPulse * 0.08, 0, 0.24);
-  if (flash > 0.01) {
+  const flash = clamp((levels.rms || state.features.rms) * 0.1 + state.beatPulse * 0.08, 0, 0.24);
+  if (showFlash && flash > 0.01) {
     ctx.fillStyle = colorWithAlpha(palette.accentB, flash * 0.9);
     ctx.fillRect(0, 0, state.width, state.height);
   }
@@ -1114,9 +1405,7 @@ function drawBandReactOverlay(timeStamp, palette) {
   ctx.restore();
 }
 
-
-
-function drawMercuryLattice(timeStamp, palette) {
+function drawMercuryLattice(timeStamp, palette, levels = state.features) {
   const cols = 18;
   const rows = 14;
   const colStep = state.width / cols;
@@ -1130,8 +1419,8 @@ function drawMercuryLattice(timeStamp, palette) {
     ctx.beginPath();
     for (let c = 0; c <= cols; c += 1) {
       const x = c * colStep;
-      const warp = Math.sin(timeStamp * 0.0016 + c * 0.45 + r * 0.3) * 16 * state.features.mid;
-      const bassLift = Math.cos(timeStamp * 0.001 + r) * 12 * state.features.bass;
+      const warp = Math.sin(timeStamp * 0.0016 + c * 0.45 + r * 0.3) * 16 * levels.mid;
+      const bassLift = Math.cos(timeStamp * 0.001 + r) * 12 * levels.bass;
       const px = x + warp;
       const py = y + bassLift;
       if (c === 0) {
@@ -1141,9 +1430,9 @@ function drawMercuryLattice(timeStamp, palette) {
       }
     }
 
-    const alpha = clamp(0.1 + state.features.rms * 0.42, 0, 0.7);
+    const alpha = clamp(0.1 + levels.rms * 0.42, 0, 0.7);
     ctx.strokeStyle = colorWithAlpha(r % 2 === 0 ? "#dde3ee" : palette.accentB, alpha);
-    ctx.lineWidth = 0.7 + state.features.high * 1.6;
+    ctx.lineWidth = 0.7 + levels.high * 1.6;
     ctx.stroke();
   }
 
@@ -1152,8 +1441,8 @@ function drawMercuryLattice(timeStamp, palette) {
     ctx.beginPath();
     for (let r = 0; r <= rows; r += 1) {
       const y = r * rowStep;
-      const warp = Math.cos(timeStamp * 0.0014 + r * 0.5 + c * 0.25) * 14 * state.features.mid;
-      const highShimmer = Math.sin(timeStamp * 0.003 + c * 0.8 + r) * 6 * state.features.high;
+      const warp = Math.cos(timeStamp * 0.0014 + r * 0.5 + c * 0.25) * 14 * levels.mid;
+      const highShimmer = Math.sin(timeStamp * 0.003 + c * 0.8 + r) * 6 * levels.high;
       const px = x + warp;
       const py = y + highShimmer;
       if (r === 0) {
@@ -1163,23 +1452,42 @@ function drawMercuryLattice(timeStamp, palette) {
       }
     }
 
-    const alpha = clamp(0.08 + state.features.high * 0.5, 0, 0.72);
+    const alpha = clamp(0.08 + levels.high * 0.5, 0, 0.72);
     ctx.strokeStyle = colorWithAlpha(c % 2 === 0 ? palette.accentC : "#f7fbff", alpha);
-    ctx.lineWidth = 0.7 + state.features.mid * 1.2;
+    ctx.lineWidth = 0.7 + levels.mid * 1.2;
     ctx.stroke();
   }
 
+  const fullscreenTarget = document.fullscreenElement || document.webkitFullscreenElement;
+  const orbViewportScale = fullscreenTarget === ui.stageShell
+    ? clamp(Math.min(state.width, state.height) / 760, 1.2, 1.42)
+    : 1;
   const orbCount = 5;
   for (let i = 0; i < orbCount; i += 1) {
     const angle = timeStamp * 0.0009 + i * ((Math.PI * 2) / orbCount);
-    const orbit = 80 + state.features.bass * 190;
+    const orbit = 80 + levels.bass * 190;
     const x = state.width / 2 + Math.cos(angle) * orbit;
     const y = state.height / 2 + Math.sin(angle * 1.3) * orbit * 0.42;
-    const radius = 12 + state.features.rms * 36;
-    const orb = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.35, radius * 0.15, x, y, radius);
-    orb.addColorStop(0, colorWithAlpha("#ffffff", 0.85));
-    orb.addColorStop(0.55, colorWithAlpha(palette.accentB, 0.52));
-    orb.addColorStop(1, colorWithAlpha(palette.bgDeep, 0.02));
+    const rmsLift = Math.pow(levels.rms, 0.92);
+    const radius = (12 + rmsLift * 9.5) * orbViewportScale;
+    const haloRadius = radius * (1.34 + rmsLift * 0.66 + levels.high * 0.1);
+
+    const halo = ctx.createRadialGradient(x, y, radius * 0.34, x, y, haloRadius);
+    halo.addColorStop(0, colorWithAlpha("#ffffff", 0.035 + rmsLift * 0.035));
+    halo.addColorStop(0.2, colorWithAlpha(palette.accentB, 0.09 + rmsLift * 0.05));
+    halo.addColorStop(0.5, colorWithAlpha(palette.accentC, 0.07 + rmsLift * 0.14));
+    halo.addColorStop(0.82, colorWithAlpha(palette.accentC, 0.018 + rmsLift * 0.05));
+    halo.addColorStop(1, colorWithAlpha(palette.bgDeep, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(x, y, haloRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    const orb = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.14, x, y, radius);
+    orb.addColorStop(0, colorWithAlpha("#ffffff", 0.84 + rmsLift * 0.07));
+    orb.addColorStop(0.3, colorWithAlpha("#f7fbff", 0.38 + rmsLift * 0.08));
+    orb.addColorStop(0.68, colorWithAlpha(palette.accentB, 0.28 + rmsLift * 0.16));
+    orb.addColorStop(1, colorWithAlpha(palette.bgDeep, 0.03));
     ctx.fillStyle = orb;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -1187,6 +1495,36 @@ function drawMercuryLattice(timeStamp, palette) {
   }
 
   ctx.restore();
+}
+
+function drawMercuryScene(timeStamp, palette) {
+  const levels = getBalancedBandLevels();
+
+  drawMercuryLattice(timeStamp, palette, levels);
+
+  const centerX = state.width / 2;
+  const centerY = state.height / 2;
+  const coreGlow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, Math.min(state.width, state.height) * 0.22);
+  coreGlow.addColorStop(0, colorWithAlpha("#f6fbff", 0.1 + levels.rms * 0.08));
+  coreGlow.addColorStop(0.45, colorWithAlpha(palette.accentC, 0.08 + levels.high * 0.12));
+  coreGlow.addColorStop(1, colorWithAlpha(palette.bgDeep, 0));
+  ctx.fillStyle = coreGlow;
+  ctx.fillRect(0, 0, state.width, state.height);
+
+  drawBandReactOverlay(timeStamp, palette, levels, {
+    bassBaseRadius: 41,
+    midBaseRadius: 102,
+    highBaseRadius: 164,
+    bassRadiusScale: 164,
+    midRadiusScale: 150,
+    highRadiusScale: 136,
+    bassLineScale: 4.7,
+    midLineScale: 3.7,
+    highLineScale: 3.2,
+    midWave: 8,
+    highWave: 11,
+    showFlash: false,
+  });
 }
 
 function drawTextBursts(deltaMs, palette) {
@@ -1245,7 +1583,7 @@ function drawIdleScreen(timeStamp, palette) {
 
   ctx.fillStyle = "rgba(235, 241, 255, 0.72)";
   ctx.font = "500 14px IBM Plex Mono, monospace";
-  ctx.fillText("Route Rekordbox output to an input device, then select it here.", state.width / 2, state.height / 2 + 24);
+  ctx.fillText("Choose a live input or audio file, then start the visual engine.", state.width / 2, state.height / 2 + 24);
   ctx.restore();
 }
 
@@ -1254,6 +1592,7 @@ function drawActiveScene(timeStamp, deltaMs) {
   drawBackdrop(timeStamp, palette);
 
   const scene = ui.sceneSelect.value === "auto" ? state.autoScene : ui.sceneSelect.value;
+  let useDefaultBandOverlay = true;
 
   if (scene === "pulse") {
     drawPulseTunnel(timeStamp, palette);
@@ -1266,12 +1605,15 @@ function drawActiveScene(timeStamp, deltaMs) {
   } else if (scene === "bassforge") {
     drawBassForge(timeStamp, palette);
   } else if (scene === "mercury") {
-    drawMercuryLattice(timeStamp, palette);
+    drawMercuryScene(timeStamp, palette);
+    useDefaultBandOverlay = false;
   } else {
     drawSpectrumFlux(timeStamp, palette);
   }
 
-  drawBandReactOverlay(timeStamp, palette);
+  if (useDefaultBandOverlay) {
+    drawBandReactOverlay(timeStamp, palette);
+  }
   drawTextBursts(deltaMs, palette);
   drawVignette(palette);
 }
@@ -1413,7 +1755,7 @@ function applyMoodPrompt() {
   const mappedBoost = 0.75 + (((seed >> 5) % 100) / 100) * 1.35;
   const mappedTrail = 0.06 + (((seed >> 8) % 100) / 100) * 0.18;
 
-  ui.sensitivity.value = clamp(mappedSensitivity, 0.6, 1.8).toFixed(2);
+  setCurveSliderValue(ui.sensitivity, clamp(mappedSensitivity, 0.6, 1.8), controlCurves.sensitivity);
   ui.energyBoost.value = clamp(mappedBoost, 0.5, 2.3).toFixed(2);
   ui.trail.value = clamp(mappedTrail, 0.03, 0.35).toFixed(2);
 
@@ -1505,83 +1847,6 @@ function handleKeydown(event) {
   handleSceneHotkey(event.key.toLowerCase());
 }
 
-function updateMidiStatus(message, tone = "neutral") {
-  ui.midiStatus.textContent = message;
-  ui.midiStatus.classList.toggle("message-error", tone === "error");
-  ui.midiStatus.classList.toggle("message-success", tone === "success");
-}
-
-function setControlValueFromMidi(inputElement, value) {
-  inputElement.value = value.toFixed(2);
-  syncSettingsFromSliders();
-}
-
-function applySceneByIndex(index) {
-  const scene = scenePool[index % scenePool.length];
-  ui.sceneSelect.value = scene;
-  updateSceneBadge();
-}
-
-function applyPaletteByIndex(index) {
-  const keys = Object.keys(palettes);
-  ui.paletteSelect.value = keys[index % keys.length];
-  applyPaletteToUi();
-}
-
-function handleMidiMessage(event) {
-  const [status, controller, rawValue] = event.data;
-  if ((status & 0xf0) !== 0xb0) return;
-
-  const normalized = rawValue / 127;
-
-  if (controller === 1) {
-    setControlValueFromMidi(ui.sensitivity, 0.6 + normalized * 1.2);
-  } else if (controller === 2) {
-    setControlValueFromMidi(ui.trail, 0.03 + normalized * 0.32);
-  } else if (controller === 3) {
-    setControlValueFromMidi(ui.energyBoost, 0.5 + normalized * 1.8);
-  } else if (controller === 4) {
-    setControlValueFromMidi(ui.smoothing, 0.2 + normalized * 0.75);
-  } else if (controller === 5) {
-    applySceneByIndex(Math.round(normalized * (scenePool.length - 1)));
-  } else if (controller === 6) {
-    applyPaletteByIndex(Math.round(normalized * (Object.keys(palettes).length - 1)));
-  } else if (controller === 7 && normalized > 0.96) {
-    registerBeat(performance.now(), Math.max(0.5, state.features.energy));
-  }
-}
-
-function bindMidiInputs(access) {
-  let connected = 0;
-  access.inputs.forEach((input) => {
-    input.onmidimessage = handleMidiMessage;
-    connected += 1;
-  });
-  state.midiInputsConnected = connected;
-}
-
-async function connectMidi() {
-  if (!navigator.requestMIDIAccess) {
-    updateMidiStatus("Web MIDI not supported in this browser.", "error");
-    return;
-  }
-
-  try {
-    const access = await navigator.requestMIDIAccess();
-    state.midiAccess = access;
-    bindMidiInputs(access);
-
-    access.onstatechange = () => {
-      bindMidiInputs(access);
-      updateMidiStatus(`MIDI connected (${state.midiInputsConnected} input${state.midiInputsConnected === 1 ? "" : "s"}).`, "success");
-    };
-
-    updateMidiStatus(`MIDI connected (${state.midiInputsConnected} input${state.midiInputsConnected === 1 ? "" : "s"}).`, "success");
-  } catch {
-    updateMidiStatus("MIDI access denied or unavailable.", "error");
-  }
-}
-
 function bindEvents() {
   ui.sourceMode.addEventListener("change", () => {
     updateSourceFields();
@@ -1615,8 +1880,29 @@ function bindEvents() {
     shuffleLook();
   });
 
-  ui.connectMidiButton.addEventListener("click", () => {
-    connectMidi();
+  ui.savePresetButton.addEventListener("click", () => {
+    saveCurrentPreset();
+  });
+
+  ui.loadPresetButton.addEventListener("click", () => {
+    loadSelectedPreset();
+  });
+
+  ui.deletePresetButton.addEventListener("click", () => {
+    deleteSelectedPreset();
+  });
+
+  ui.presetSelect.addEventListener("change", () => {
+    if (ui.presetSelect.value) {
+      ui.presetName.value = ui.presetSelect.value;
+    }
+    updatePresetActionState();
+  });
+
+  ui.presetName.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    saveCurrentPreset();
   });
 
   ui.fullscreenButton.addEventListener("click", () => {
@@ -1695,13 +1981,13 @@ function init() {
     });
     stageResizeObserver.observe(ui.stageShell);
   }
-  setSliderOutputs();
   syncSettingsFromSliders();
   updateSourceFields();
   updateSceneBadge();
   applyPaletteToUi();
+  loadPresetsFromStorage();
   setBadgeState("idle");
-  setMessage("Select your input source, then press Start Visuals.");
+  setMessage("Choose a live input or audio file, then press Start Visuals.");
 
   refreshAudioDevices().catch(() => {
     setMessage("Could not read audio devices yet. Press Start to request permission.", "error");
