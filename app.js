@@ -1,3 +1,5 @@
+import * as THREE from "three";
+
 const canvas = document.getElementById("vjCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
 
@@ -7,6 +9,8 @@ const ui = {
   audioFile: document.getElementById("audioFile"),
   deviceField: document.getElementById("deviceField"),
   fileField: document.getElementById("fileField"),
+  youtubeField: document.getElementById("youtubeField"),
+  youtubeUrl: document.getElementById("youtubeUrl"),
   fileTransport: document.getElementById("fileTransport"),
   fileProgress: document.getElementById("fileProgress"),
   filePlayPause: document.getElementById("filePlayPause"),
@@ -56,6 +60,10 @@ const sceneNames = {
   bassforge: "Bass Forge",
   spectrum: "Spectrum Flux",
   mercury: "Mercury Lattice",
+  nebula: "Nebula Field (3D)",
+  crystalline: "Crystalline (3D)",
+  terrain: "Terrain Wave (3D)",
+  torus: "Torus Knot (3D)",
 };
 
 const scenePool = [
@@ -66,6 +74,10 @@ const scenePool = [
   "bassforge",
   "spectrum",
   "mercury",
+  "nebula",
+  "crystalline",
+  "terrain",
+  "torus",
 ];
 
 const PRESET_STORAGE_KEY = "aivj_visual_presets_v1";
@@ -174,6 +186,8 @@ const state = {
   sourceStream: null,
   mediaElement: null,
   mediaObjectUrl: "",
+  youtubeUrl: "",
+  youtubeAudioUrl: "",
   freqData: null,
   timeData: null,
   prevFreqData: null,
@@ -195,6 +209,63 @@ const state = {
     rms: 0,
   },
 };
+
+const renderer3d = {
+  renderer: null,
+  activeScene: null,
+  activeCamera: null,
+  sceneObjects: null,
+  initialized: false,
+};
+
+function initThreeJS() {
+  if (renderer3d.initialized) return;
+  renderer3d.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer3d.renderer.setSize(state.width, state.height);
+  renderer3d.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer3d.initialized = true;
+}
+
+function disposeThreeScene() {
+  if (renderer3d.activeScene) {
+    renderer3d.activeScene.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+    renderer3d.activeScene = null;
+  }
+  renderer3d.sceneObjects = null;
+  renderer3d.activeCamera = null;
+}
+
+function resizeThreeRenderer() {
+  if (!renderer3d.initialized) return;
+  renderer3d.renderer.setSize(state.width, state.height);
+  if (renderer3d.activeCamera && renderer3d.activeCamera.aspect) {
+    renderer3d.activeCamera.aspect = state.width / state.height;
+    renderer3d.activeCamera.updateProjectionMatrix();
+  }
+}
+
+function hexToThreeColor(hex) {
+  return new THREE.Color(hex);
+}
+
+function paletteToThreeColors(palette) {
+  return {
+    bgDeep: hexToThreeColor(palette.bgDeep),
+    bgMid: hexToThreeColor(palette.bgMid),
+    accentA: hexToThreeColor(palette.accentA),
+    accentB: hexToThreeColor(palette.accentB),
+    accentC: hexToThreeColor(palette.accentC),
+  };
+}
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -303,15 +374,22 @@ function updateFileTransportUi(force = false) {
   if (!force && now - state.lastTransportUiAt < 90) return;
   state.lastTransportUiAt = now;
 
-  const isFileMode = ui.sourceMode.value === "file";
-  ui.fileTransport.hidden = !isFileMode;
+  const mode = ui.sourceMode.value;
+  const showTransport = mode === "file" || mode === "youtube";
+  ui.fileTransport.hidden = !showTransport;
 
-  if (!isFileMode) return;
+  if (!showTransport) return;
 
   const media = state.mediaElement;
   if (!media) {
-    const selected = ui.audioFile.files?.[0];
-    ui.fileName.textContent = selected ? selected.name : "No file loaded";
+    if (mode === "file") {
+      const selected = ui.audioFile.files?.[0];
+      ui.fileName.textContent = selected ? selected.name : "No file loaded";
+    } else {
+      const url = ui.youtubeUrl?.value?.trim();
+      const ytId = url ? extractYouTubeId(url) : "";
+      ui.fileName.textContent = url ? "YouTube: " + (ytId || "video") : "No YouTube URL";
+    }
     ui.fileTime.textContent = "00:00 / 00:00";
     ui.fileProgress.max = "1";
     ui.fileProgress.value = "0";
@@ -322,7 +400,12 @@ function updateFileTransportUi(force = false) {
   }
 
   const duration = Number.isFinite(media.duration) ? media.duration : 0;
-  ui.fileName.textContent = state.loadedFileToken ? state.loadedFileToken.split("|")[0] : "Loaded file";
+  if (mode === "youtube" && state.youtubeUrl) {
+    const ytId = extractYouTubeId(state.youtubeUrl);
+    ui.fileName.textContent = "YouTube: " + (ytId || "video");
+  } else {
+    ui.fileName.textContent = state.loadedFileToken ? state.loadedFileToken.split("|")[0] : "Loaded file";
+  }
   ui.fileTime.textContent = formatClock(media.currentTime) + " / " + formatClock(duration);
 
   ui.fileProgress.max = String(duration > 0 ? duration : 1);
@@ -331,6 +414,13 @@ function updateFileTransportUi(force = false) {
 
   ui.filePlayPause.disabled = false;
   ui.filePlayPause.textContent = media.paused ? "Play" : "Pause";
+}
+
+function extractYouTubeId(url) {
+  if (!url) return "";
+  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+  const match = url.match(regExp);
+  return match && match[2].length === 11 ? match[2] : "";
 }
 
 function hashString(input) {
@@ -658,12 +748,14 @@ function resizeCanvas() {
   canvas.width = Math.floor(state.width * state.dpr);
   canvas.height = Math.floor(state.height * state.dpr);
   ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  resizeThreeRenderer();
 }
 
 function updateSourceFields() {
-  const isDeviceMode = ui.sourceMode.value === "device";
-  ui.deviceField.hidden = !isDeviceMode;
-  ui.fileField.hidden = isDeviceMode;
+  const mode = ui.sourceMode.value;
+  ui.deviceField.hidden = mode !== "device";
+  ui.fileField.hidden = mode !== "file";
+  ui.youtubeField.hidden = mode !== "youtube";
   updateFileTransportUi(true);
 }
 
@@ -695,6 +787,10 @@ function chooseSceneFromFeatures() {
     bassforge: bass * 1.95 + state.beatPulse * 0.7 + rms * 0.2,
     spectrum: rms * 1.1 + flux * 1.15 + bass * 0.35 + high * 0.5,
     mercury: bass * 1.05 + mid * 1.4 + rms * 1.15 + state.beatPulse * 0.3,
+    nebula: flux * 1.3 + high * 1.1 + energy * 0.9 + rms * 0.5,
+    crystalline: bass * 1.4 + state.beatPulse * 0.8 + mid * 0.9,
+    terrain: mid * 1.3 + rms * 1.0 + flux * 0.8 + bass * 0.6,
+    torus: energy * 1.2 + bass * 1.1 + high * 0.9 + flux * 0.7,
   };
 
   let bestScene = "pulse";
@@ -870,6 +966,8 @@ function disconnectCurrentSource() {
   }
 
   state.loadedFileToken = "";
+  state.youtubeUrl = "";
+  state.youtubeAudioUrl = "";
   updateFileTransportUi(true);
 }
 
@@ -968,6 +1066,80 @@ async function connectFileInput() {
   setMessage(`Playing ${file.name} in loop mode.`, "success");
 }
 
+async function connectYouTubeInput() {
+  const url = ui.youtubeUrl?.value?.trim();
+  if (!url) {
+    throw new Error("Enter a YouTube URL first.");
+  }
+  if (!url.includes("youtube.com/") && !url.includes("youtu.be/")) {
+    throw new Error("Invalid YouTube URL.");
+  }
+
+  disconnectCurrentSource();
+
+  state.youtubeUrl = url;
+  const proxyUrl = "/youtube_audio?url=" + encodeURIComponent(url);
+  state.youtubeAudioUrl = proxyUrl;
+
+  const audio = document.createElement("audio");
+  audio.crossOrigin = "anonymous";
+  audio.src = proxyUrl;
+  audio.preload = "auto";
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("error", onError);
+    };
+
+    const onCanPlay = async () => {
+      cleanup();
+      try {
+        const node = state.audioContext.createMediaElementSource(audio);
+        node.connect(state.analyser);
+        node.connect(state.audioContext.destination);
+
+        await audio.play();
+
+        state.mediaElement = audio;
+        state.sourceNode = node;
+        state.beatIntervals = [];
+        state.bpm = 0;
+
+        updateFileTransportUi(true);
+        setMessage("YouTube audio stream started.", "success");
+        resolve();
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    const onError = () => {
+      cleanup();
+      const error = audio.error;
+      let msg = "Failed to load YouTube audio.";
+      if (error) {
+        switch (error.code) {
+          case 1: msg = "Audio loading aborted."; break;
+          case 2: msg = "Network error while loading audio."; break;
+          case 3: msg = "Audio decoding error. The format may not be supported."; break;
+          case 4: msg = "Audio source not supported."; break;
+        }
+      }
+      reject(new Error(msg));
+    };
+
+    audio.addEventListener("canplay", onCanPlay);
+    audio.addEventListener("error", onError);
+
+    // Fallback timeout in case events don't fire
+    setTimeout(() => {
+      cleanup();
+      reject(new Error("YouTube audio load timed out. The video may be restricted or unavailable."));
+    }, 30000);
+  });
+}
+
 async function refreshAudioDevices() {
   if (!navigator.mediaDevices?.enumerateDevices) {
     ui.deviceSelect.innerHTML = "<option>Audio input unavailable</option>";
@@ -1010,6 +1182,973 @@ function spawnParticlesIfNeeded() {
       glow: Math.random(),
     });
   }
+}
+
+function getNebulaShapePosition(shape, t, i, count) {
+  const pct = i / count;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  switch (shape) {
+    case 0: { // Fibonacci sphere - very even distribution
+      const phi = Math.acos(1 - 2 * (i + 0.5) / count);
+      const theta = goldenAngle * i;
+      const r = 30;
+      return {
+        x: r * Math.sin(phi) * Math.cos(theta),
+        y: r * Math.sin(phi) * Math.sin(theta),
+        z: r * Math.cos(phi),
+      };
+    }
+    case 1: { // Gentle spiral
+      const angle = pct * Math.PI * 10;
+      const r = 8 + pct * 25;
+      const spread = Math.sin(pct * Math.PI) * 6;
+      return {
+        x: r * Math.cos(angle),
+        y: spread,
+        z: r * Math.sin(angle),
+      };
+    }
+    case 2: { // Torus - smooth ring
+      const u = pct * Math.PI * 2;
+      const v = (i % 60) / 60 * Math.PI * 2;
+      const R = 22;
+      const r = 8;
+      return {
+        x: (R + r * Math.cos(v)) * Math.cos(u),
+        y: r * Math.sin(v),
+        z: (R + r * Math.cos(v)) * Math.sin(u),
+      };
+    }
+    case 3: { // Flowing wave surface
+      const gridSize = Math.ceil(Math.sqrt(count));
+      const gx = (i % gridSize) / gridSize;
+      const gy = Math.floor(i / gridSize) / gridSize;
+      const x = (gx - 0.5) * 60;
+      const z = (gy - 0.5) * 60;
+      return {
+        x,
+        y: Math.sin(x * 0.12 + z * 0.08) * 8,
+        z,
+      };
+    }
+    case 4: { // Double helix - organic
+      const angle = pct * Math.PI * 8;
+      const r = 12;
+      const y = (pct - 0.5) * 50;
+      const offset = (i % 2 === 0) ? 0 : Math.PI;
+      return {
+        x: r * Math.cos(angle + offset),
+        y,
+        z: r * Math.sin(angle + offset),
+      };
+    }
+    default: { // Calm dispersed cloud
+      const theta = goldenAngle * i;
+      const r = 15 + pct * 20;
+      return {
+        x: r * Math.cos(theta),
+        y: (Math.random() - 0.5) * 15,
+        z: r * Math.sin(theta),
+      };
+    }
+  }
+}
+
+function buildNebulaScene(palette) {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(palette.bgDeep, 0.015);
+
+  const camera = new THREE.PerspectiveCamera(60, state.width / state.height, 0.1, 1000);
+  camera.position.z = 55;
+
+  const threeColors = paletteToThreeColors(palette);
+
+  // Fewer particles for cleaner look
+  const particleCount = 1200;
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(particleCount * 3);
+  const colors = new Float32Array(particleCount * 3);
+  const targetPositions = new Float32Array(particleCount * 3);
+  const prevTargetPositions = new Float32Array(particleCount * 3);
+  const velocities = new Float32Array(particleCount * 3);
+  const particleSizes = new Float32Array(particleCount);
+
+  for (let i = 0; i < particleCount; i++) {
+    const pos = getNebulaShapePosition(0, 0, i, particleCount);
+    positions[i * 3] = pos.x;
+    positions[i * 3 + 1] = pos.y;
+    positions[i * 3 + 2] = pos.z;
+    targetPositions[i * 3] = pos.x;
+    targetPositions[i * 3 + 1] = pos.y;
+    targetPositions[i * 3 + 2] = pos.z;
+    prevTargetPositions[i * 3] = pos.x;
+    prevTargetPositions[i * 3 + 1] = pos.y;
+    prevTargetPositions[i * 3 + 2] = pos.z;
+    velocities[i * 3] = 0;
+    velocities[i * 3 + 1] = 0;
+    velocities[i * 3 + 2] = 0;
+
+    // Soft color assignment with variation
+    const colorMix = Math.sin(i * 0.05) * 0.5 + 0.5;
+    if (colorMix < 0.33) {
+      colors[i * 3] = threeColors.accentA.r;
+      colors[i * 3 + 1] = threeColors.accentA.g;
+      colors[i * 3 + 2] = threeColors.accentA.b;
+    } else if (colorMix < 0.66) {
+      colors[i * 3] = threeColors.accentB.r;
+      colors[i * 3 + 1] = threeColors.accentB.g;
+      colors[i * 3 + 2] = threeColors.accentB.b;
+    } else {
+      colors[i * 3] = threeColors.accentC.r;
+      colors[i * 3 + 1] = threeColors.accentC.g;
+      colors[i * 3 + 2] = threeColors.accentC.b;
+    }
+
+    particleSizes[i] = 0.5 + Math.random() * 0.8;
+  }
+
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute("size", new THREE.BufferAttribute(particleSizes, 1));
+
+  const mat = new THREE.PointsMaterial({
+    size: 0.35,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+
+  const particles = new THREE.Points(geo, mat);
+  scene.add(particles);
+
+  // Subtle constellation lines - fewer, softer
+  const lineCount = 80;
+  const lineGeo = new THREE.BufferGeometry();
+  const linePositions = new Float32Array(lineCount * 6);
+  const lineColors = new Float32Array(lineCount * 6);
+
+  for (let i = 0; i < lineCount * 6; i++) {
+    linePositions[i] = 0;
+    lineColors[i] = 0;
+  }
+
+  lineGeo.setAttribute("position", new THREE.BufferAttribute(linePositions, 3));
+  lineGeo.setAttribute("color", new THREE.BufferAttribute(lineColors, 3));
+
+  const lineMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.15,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const lines = new THREE.LineSegments(lineGeo, lineMat);
+  scene.add(lines);
+
+  return {
+    scene,
+    camera,
+    particles,
+    lines,
+    targetPositions,
+    prevTargetPositions,
+    velocities,
+    threeColors,
+    currentShape: 0,
+    nextShape: 1,
+    shapeTimer: 0,
+    morphProgress: 0,
+  };
+}
+
+function drawNebulaScene(timeStamp, palette) {
+  initThreeJS();
+
+  if (!renderer3d.sceneObjects || renderer3d.sceneObjects.type !== "nebula") {
+    disposeThreeScene();
+    renderer3d.sceneObjects = buildNebulaScene(palette);
+    renderer3d.sceneObjects.type = "nebula";
+    renderer3d.activeScene = renderer3d.sceneObjects.scene;
+    renderer3d.activeCamera = renderer3d.sceneObjects.camera;
+  }
+
+  const obj = renderer3d.sceneObjects;
+  const { particles, lines, targetPositions, prevTargetPositions, velocities, threeColors } = obj;
+  const { bass, mid, high, energy, flux } = state.features;
+  const time = timeStamp * 0.001;
+
+  // Slow, comfortable shape morphing
+  const shapeInterval = 12; // seconds between shape changes - much slower
+  obj.shapeTimer += 0.004 + energy * 0.008; // gentle progression
+
+  // Smooth morph progress (0 to 1 within each interval)
+  const rawProgress = (obj.shapeTimer % shapeInterval) / shapeInterval;
+  // Use smoothstep easing for comfortable transitions
+  obj.morphProgress = rawProgress * rawProgress * (3 - 2 * rawProgress);
+
+  // Determine current and next shapes
+  const shapeIndex = Math.floor(obj.shapeTimer / shapeInterval);
+  const currentShape = shapeIndex % 6;
+  const nextShape = (shapeIndex + 1) % 6;
+
+  // If shape changed, update prev targets and generate new targets
+  if (currentShape !== obj.currentShape) {
+    obj.currentShape = currentShape;
+    const count = particles.geometry.attributes.position.count;
+
+    // Save current targets as previous
+    for (let i = 0; i < count * 3; i++) {
+      prevTargetPositions[i] = targetPositions[i];
+    }
+
+    // Generate new targets
+    for (let i = 0; i < count; i++) {
+      const pos = getNebulaShapePosition(nextShape, time, i, count);
+      targetPositions[i * 3] = pos.x;
+      targetPositions[i * 3 + 1] = pos.y;
+      targetPositions[i * 3 + 2] = pos.z;
+    }
+  }
+
+  // Update particle positions with smooth morphing
+  const positions = particles.geometry.attributes.position.array;
+  const colors = particles.geometry.attributes.color.array;
+  const count = particles.geometry.attributes.position.count;
+  const t = obj.morphProgress;
+
+  // Very gentle parameters
+  const baseLerp = 0.012;
+  const lerpSpeed = baseLerp + energy * 0.015;
+  const chaos = flux * 1.5 + high * 1.0; // much less chaotic
+  const breathe = 1 + Math.sin(time * 0.5) * 0.05 + bass * 0.08; // gentle breathing
+
+  for (let i = 0; i < count; i++) {
+    const idx = i * 3;
+
+    // Smooth interpolation between prev and next shape
+    const tx = prevTargetPositions[idx] * (1 - t) + targetPositions[idx] * t;
+    const ty = prevTargetPositions[idx + 1] * (1 - t) + targetPositions[idx + 1] * t;
+    const tz = prevTargetPositions[idx + 2] * (1 - t) + targetPositions[idx + 2] * t;
+
+    // Very subtle organic noise
+    const noisePhase = time * 0.3 + i * 0.02;
+    const noiseX = Math.sin(noisePhase) * chaos * 0.5;
+    const noiseY = Math.cos(noisePhase * 0.7) * chaos * 0.5;
+    const noiseZ = Math.sin(noisePhase * 0.5) * chaos * 0.5;
+
+    // Bass creates gentle expansion (not explosion)
+    const expansion = bass > 0.4 ? bass * 2 : 0;
+    const dist = Math.sqrt(tx * tx + ty * ty + tz * tz) + 0.001;
+
+    const finalTx = (tx + noiseX) * breathe + (tx / dist) * expansion;
+    const finalTy = (ty + noiseY) * breathe + (ty / dist) * expansion;
+    const finalTz = (tz + noiseZ) * breathe + (tz / dist) * expansion;
+
+    // Velocity-based smoothing for organic movement
+    velocities[idx] += (finalTx - positions[idx]) * lerpSpeed;
+    velocities[idx + 1] += (finalTy - positions[idx + 1]) * lerpSpeed;
+    velocities[idx + 2] += (finalTz - positions[idx + 2]) * lerpSpeed;
+
+    // Strong damping for smoothness
+    velocities[idx] *= 0.88;
+    velocities[idx + 1] *= 0.88;
+    velocities[idx + 2] *= 0.88;
+
+    positions[idx] += velocities[idx];
+    positions[idx + 1] += velocities[idx + 1];
+    positions[idx + 2] += velocities[idx + 2];
+
+    // Subtle color shifts - don't change every frame
+    const colorPhase = Math.sin(time * 0.2 + i * 0.03) * 0.5 + 0.5;
+    const intensity = 0.6 + energy * 0.3 + (bass > 0.5 ? 0.2 : 0);
+    const beatGlow = state.beatPulse * 0.3;
+
+    if (colorPhase < 0.33) {
+      colors[idx] = (threeColors.accentA.r * 0.7 + threeColors.accentB.r * 0.3) * intensity + beatGlow;
+      colors[idx + 1] = (threeColors.accentA.g * 0.7 + threeColors.accentB.g * 0.3) * intensity + beatGlow;
+      colors[idx + 2] = (threeColors.accentA.b * 0.7 + threeColors.accentB.b * 0.3) * intensity + beatGlow;
+    } else if (colorPhase < 0.66) {
+      colors[idx] = (threeColors.accentB.r * 0.7 + threeColors.accentC.r * 0.3) * intensity + beatGlow;
+      colors[idx + 1] = (threeColors.accentB.g * 0.7 + threeColors.accentC.g * 0.3) * intensity + beatGlow;
+      colors[idx + 2] = (threeColors.accentB.b * 0.7 + threeColors.accentC.b * 0.3) * intensity + beatGlow;
+    } else {
+      colors[idx] = (threeColors.accentC.r * 0.7 + threeColors.accentA.r * 0.3) * intensity + beatGlow;
+      colors[idx + 1] = (threeColors.accentC.g * 0.7 + threeColors.accentA.g * 0.3) * intensity + beatGlow;
+      colors[idx + 2] = (threeColors.accentC.b * 0.7 + threeColors.accentA.b * 0.3) * intensity + beatGlow;
+    }
+  }
+
+  particles.geometry.attributes.position.needsUpdate = true;
+  particles.geometry.attributes.color.needsUpdate = true;
+
+  // Very gentle rotation
+  particles.rotation.y += 0.0004 + mid * 0.001;
+  particles.rotation.x += 0.0002 + energy * 0.0005;
+
+  // Sparse, soft constellation lines
+  const linePositions = lines.geometry.attributes.position.array;
+  const lineColors = lines.geometry.attributes.color.array;
+  const lineCount = linePositions.length / 6;
+  const connectDistance = 14 + high * 4;
+  const connectOpacity = 0.06 + energy * 0.1;
+
+  let lineIdx = 0;
+  for (let i = 0; i < count && lineIdx < lineCount; i += 40) {
+    const ix = positions[i * 3];
+    const iy = positions[i * 3 + 1];
+    const iz = positions[i * 3 + 2];
+
+    for (let j = i + 20; j < count && lineIdx < lineCount; j += 55) {
+      const jx = positions[j * 3];
+      const jy = positions[j * 3 + 1];
+      const jz = positions[j * 3 + 2];
+
+      const dx = ix - jx;
+      const dy = iy - jy;
+      const dz = iz - jz;
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+      if (dist < connectDistance) {
+        const alpha = (1 - dist / connectDistance) * connectOpacity;
+        const l = lineIdx * 6;
+
+        linePositions[l] = ix;
+        linePositions[l + 1] = iy;
+        linePositions[l + 2] = iz;
+        linePositions[l + 3] = jx;
+        linePositions[l + 4] = jy;
+        linePositions[l + 5] = jz;
+
+        lineColors[l] = threeColors.accentA.r * alpha;
+        lineColors[l + 1] = threeColors.accentA.g * alpha;
+        lineColors[l + 2] = threeColors.accentA.b * alpha;
+        lineColors[l + 3] = threeColors.accentB.r * alpha;
+        lineColors[l + 4] = threeColors.accentB.g * alpha;
+        lineColors[l + 5] = threeColors.accentB.b * alpha;
+
+        lineIdx++;
+      }
+    }
+  }
+
+  // Hide unused lines
+  for (let i = lineIdx * 6; i < linePositions.length; i++) {
+    linePositions[i] = 0;
+  }
+
+  lines.geometry.attributes.position.needsUpdate = true;
+  lines.geometry.attributes.color.needsUpdate = true;
+  lines.material.opacity = connectOpacity;
+
+  // Gentle camera - very subtle movement
+  renderer3d.activeCamera.position.z = 55 - energy * 5;
+  renderer3d.activeCamera.position.x = Math.sin(time * 0.15) * 3 * energy;
+  renderer3d.activeCamera.position.y = Math.cos(time * 0.1) * 2 * energy;
+  renderer3d.activeCamera.lookAt(0, 0, 0);
+
+  renderer3d.renderer.render(renderer3d.activeScene, renderer3d.activeCamera);
+  ctx.drawImage(renderer3d.renderer.domElement, 0, 0, state.width, state.height);
+}
+
+function buildCrystallineScene(palette) {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(palette.bgDeep, 0.025);
+
+  const camera = new THREE.PerspectiveCamera(75, state.width / state.height, 0.1, 1000);
+  camera.position.z = 40;
+
+  const threeColors = paletteToThreeColors(palette);
+
+  // Create crystal shards with vertex displacement
+  const shards = [];
+  for (let i = 0; i < 6; i++) {
+    const geo = new THREE.IcosahedronGeometry(5 + i * 2.5, 1);
+    const baseVertices = geo.attributes.position.array.slice();
+
+    const mat = new THREE.MeshBasicMaterial({
+      color: i % 3 === 0 ? threeColors.accentA : i % 3 === 1 ? threeColors.accentB : threeColors.accentC,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.35 - i * 0.04,
+      blending: THREE.AdditiveBlending,
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.baseVertices = baseVertices;
+    mesh.userData.layer = i;
+    mesh.userData.rotationSpeed = {
+      x: (Math.random() - 0.5) * 0.01,
+      y: (Math.random() - 0.5) * 0.015,
+    };
+    scene.add(mesh);
+    shards.push(mesh);
+  }
+
+  // Inner core that pulses with bass
+  const coreGeo = new THREE.OctahedronGeometry(3, 1);
+  const coreBaseVertices = coreGeo.attributes.position.array.slice();
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: threeColors.accentC,
+    transparent: true,
+    opacity: 0.7,
+    blending: THREE.AdditiveBlending,
+  });
+  const core = new THREE.Mesh(coreGeo, coreMat);
+  core.userData.baseVertices = coreBaseVertices;
+  scene.add(core);
+
+  // Secondary inner crystals
+  const innerCrystals = [];
+  for (let i = 0; i < 8; i++) {
+    const geo = new THREE.TetrahedronGeometry(1.5, 0);
+    const mat = new THREE.MeshBasicMaterial({
+      color: threeColors.accentA,
+      transparent: true,
+      opacity: 0.5,
+      wireframe: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    const angle = (i / 8) * Math.PI * 2;
+    mesh.position.set(Math.cos(angle) * 6, Math.sin(angle) * 6, 0);
+    mesh.userData.angle = angle;
+    mesh.userData.radius = 6;
+    scene.add(mesh);
+    innerCrystals.push(mesh);
+  }
+
+  // Ambient particles
+  const pGeo = new THREE.BufferGeometry();
+  const pCount = 600;
+  const pPos = new Float32Array(pCount * 3);
+  const pVel = new Float32Array(pCount * 3);
+  for (let i = 0; i < pCount; i++) {
+    pPos[i * 3] = (Math.random() - 0.5) * 120;
+    pPos[i * 3 + 1] = (Math.random() - 0.5) * 120;
+    pPos[i * 3 + 2] = (Math.random() - 0.5) * 120;
+    pVel[i * 3] = 0;
+    pVel[i * 3 + 1] = 0;
+    pVel[i * 3 + 2] = 0;
+  }
+  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+  const pMat = new THREE.PointsMaterial({
+    color: threeColors.accentC,
+    size: 0.5,
+    transparent: true,
+    opacity: 0.6,
+    blending: THREE.AdditiveBlending,
+  });
+  const pMesh = new THREE.Points(pGeo, pMat);
+  scene.add(pMesh);
+
+  return { scene, camera, shards, core, innerCrystals, particles: pMesh, pVel, threeColors };
+}
+
+function drawCrystallineScene(timeStamp, palette) {
+  initThreeJS();
+
+  if (!renderer3d.sceneObjects || renderer3d.sceneObjects.type !== "crystalline") {
+    disposeThreeScene();
+    renderer3d.sceneObjects = buildCrystallineScene(palette);
+    renderer3d.sceneObjects.type = "crystalline";
+    renderer3d.activeScene = renderer3d.sceneObjects.scene;
+    renderer3d.activeCamera = renderer3d.sceneObjects.camera;
+  }
+
+  const { shards, core, innerCrystals, particles, pVel, threeColors } = renderer3d.sceneObjects;
+  const { bass, mid, high, energy, flux } = state.features;
+  const time = timeStamp * 0.001;
+
+  // Animate shards with vertex displacement
+  shards.forEach((mesh, i) => {
+    const baseVertices = mesh.userData.baseVertices;
+    const positions = mesh.geometry.attributes.position.array;
+    const layerIntensity = 1 + i * 0.3;
+
+    // Rotate
+    mesh.rotation.x += mesh.userData.rotationSpeed.x + energy * 0.005;
+    mesh.rotation.y += mesh.userData.rotationSpeed.y + bass * 0.008;
+
+    // Scale pulse
+    const pulse = 1 + bass * 0.3 * layerIntensity + state.beatPulse * 0.2;
+    mesh.scale.setScalar(pulse);
+    mesh.material.opacity = 0.25 + high * 0.15 + flux * 0.1;
+
+    // Vertex displacement based on frequency bands
+    for (let v = 0; v < positions.length / 3; v++) {
+      const idx = v * 3;
+      const bx = baseVertices[idx];
+      const by = baseVertices[idx + 1];
+      const bz = baseVertices[idx + 2];
+
+      const noise = Math.sin(time * 2 + v * 0.1 + i) * mid * 2;
+      const explode = bass > 0.5 ? bass * 3 : 0;
+      const dist = Math.sqrt(bx * bx + by * by + bz * bz);
+      const dir = dist > 0 ? { x: bx / dist, y: by / dist, z: bz / dist } : { x: 0, y: 0, z: 0 };
+
+      positions[idx] = bx + dir.x * (noise + explode);
+      positions[idx + 1] = by + dir.y * (noise + explode);
+      positions[idx + 2] = bz + dir.z * (noise + explode);
+    }
+    mesh.geometry.attributes.position.needsUpdate = true;
+
+    // Color cycling with energy
+    if (energy > 0.5) {
+      const cycle = (time * 0.5 + i * 0.3) % 3;
+      if (cycle < 1) mesh.material.color.set(threeColors.accentA);
+      else if (cycle < 2) mesh.material.color.set(threeColors.accentB);
+      else mesh.material.color.set(threeColors.accentC);
+    }
+  });
+
+  // Core pulsing
+  const coreBaseVertices = core.userData.baseVertices;
+  const corePositions = core.geometry.attributes.position.array;
+  const corePulse = 1 + bass * 0.8 + state.beatPulse * 0.5;
+  core.scale.setScalar(corePulse);
+  core.material.opacity = 0.5 + bass * 0.3 + state.beatPulse * 0.2;
+
+  for (let v = 0; v < corePositions.length / 3; v++) {
+    const idx = v * 3;
+    const bx = coreBaseVertices[idx];
+    const by = coreBaseVertices[idx + 1];
+    const bz = coreBaseVertices[idx + 2];
+    const spike = Math.sin(time * 4 + v * 0.5) * bass * 2;
+    corePositions[idx] = bx + spike;
+    corePositions[idx + 1] = by + spike;
+    corePositions[idx + 2] = bz + spike;
+  }
+  core.geometry.attributes.position.needsUpdate = true;
+  core.rotation.x -= 0.008 + energy * 0.015;
+  core.rotation.y += 0.012 + bass * 0.02;
+
+  // Inner crystals orbit and react
+  innerCrystals.forEach((mesh, i) => {
+    mesh.userData.angle += 0.01 + energy * 0.02;
+    const radius = mesh.userData.radius * (1 + bass * 0.3);
+    mesh.position.x = Math.cos(mesh.userData.angle) * radius;
+    mesh.position.y = Math.sin(mesh.userData.angle) * radius;
+    mesh.position.z = Math.sin(time + i) * 5 * energy;
+    mesh.rotation.x += 0.02 + flux * 0.03;
+    mesh.rotation.y += 0.015 + mid * 0.02;
+    mesh.scale.setScalar(1 + high * 0.5);
+    mesh.material.opacity = 0.3 + bass * 0.4;
+  });
+
+  // Particles orbit the crystal
+  const pPos = particles.geometry.attributes.position.array;
+  for (let i = 0; i < pPos.length / 3; i++) {
+    const idx = i * 3;
+    pVel[idx] += (Math.random() - 0.5) * flux * 0.1;
+    pVel[idx + 1] += (Math.random() - 0.5) * flux * 0.1;
+    pVel[idx + 2] += (Math.random() - 0.5) * flux * 0.1;
+
+    pVel[idx] *= 0.95;
+    pVel[idx + 1] *= 0.95;
+    pVel[idx + 2] *= 0.95;
+
+    pPos[idx] += pVel[idx];
+    pPos[idx + 1] += pVel[idx + 1];
+    pPos[idx + 2] += pVel[idx + 2];
+
+    // Pull particles back to center
+    const dist = Math.sqrt(pPos[idx] ** 2 + pPos[idx + 1] ** 2 + pPos[idx + 2] ** 2);
+    if (dist > 60) {
+      pPos[idx] *= 0.98;
+      pPos[idx + 1] *= 0.98;
+      pPos[idx + 2] *= 0.98;
+    }
+  }
+  particles.geometry.attributes.position.needsUpdate = true;
+  particles.rotation.y += 0.001 + energy * 0.002;
+
+  // Camera orbits
+  renderer3d.activeCamera.position.x = Math.sin(time * 0.4) * (30 + bass * 10);
+  renderer3d.activeCamera.position.z = Math.cos(time * 0.4) * (30 + bass * 10);
+  renderer3d.activeCamera.position.y = Math.sin(time * 0.2) * 10 * energy;
+  renderer3d.activeCamera.lookAt(0, 0, 0);
+
+  renderer3d.renderer.render(renderer3d.activeScene, renderer3d.activeCamera);
+  ctx.drawImage(renderer3d.renderer.domElement, 0, 0, state.width, state.height);
+}
+
+function buildTerrainScene(palette) {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(palette.bgDeep, 0.015);
+
+  const camera = new THREE.PerspectiveCamera(60, state.width / state.height, 0.1, 1000);
+  camera.position.set(0, 30, 50);
+  camera.lookAt(0, 0, -20);
+
+  const threeColors = paletteToThreeColors(palette);
+
+  const segW = 80;
+  const segH = 80;
+  const geo = new THREE.PlaneGeometry(140, 140, segW, segH);
+  const basePositions = geo.attributes.position.array.slice();
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: threeColors.accentA,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.45,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.x = -Math.PI / 2.2;
+  scene.add(mesh);
+
+  // Second layer - bass waves
+  const mat2 = new THREE.MeshBasicMaterial({
+    color: threeColors.accentB,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.3,
+    blending: THREE.AdditiveBlending,
+  });
+  const mesh2 = new THREE.Mesh(geo.clone(), mat2);
+  mesh2.rotation.x = -Math.PI / 2.2;
+  mesh2.position.y = -3;
+  scene.add(mesh2);
+
+  // Third layer - high freq detail
+  const mat3 = new THREE.MeshBasicMaterial({
+    color: threeColors.accentC,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.2,
+  });
+  const mesh3 = new THREE.Mesh(geo.clone(), mat3);
+  mesh3.rotation.x = -Math.PI / 2.2;
+  mesh3.position.y = -6;
+  scene.add(mesh3);
+
+  // Floating particles
+  const pGeo = new THREE.BufferGeometry();
+  const pCount = 400;
+  const pPos = new Float32Array(pCount * 3);
+  const pBaseY = new Float32Array(pCount);
+  for (let i = 0; i < pCount; i++) {
+    pPos[i * 3] = (Math.random() - 0.5) * 120;
+    pPos[i * 3 + 1] = Math.random() * 25 + 5;
+    pPos[i * 3 + 2] = (Math.random() - 0.5) * 120;
+    pBaseY[i] = pPos[i * 3 + 1];
+  }
+  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+  const pMat = new THREE.PointsMaterial({
+    color: threeColors.accentC,
+    size: 0.7,
+    transparent: true,
+    opacity: 0.7,
+    blending: THREE.AdditiveBlending,
+  });
+  const pMesh = new THREE.Points(pGeo, pMat);
+  scene.add(pMesh);
+
+  return { scene, camera, mesh, mesh2, mesh3, particles: pMesh, basePositions, pBaseY, segW, segH, threeColors };
+}
+
+function drawTerrainScene(timeStamp, palette) {
+  initThreeJS();
+
+  if (!renderer3d.sceneObjects || renderer3d.sceneObjects.type !== "terrain") {
+    disposeThreeScene();
+    renderer3d.sceneObjects = buildTerrainScene(palette);
+    renderer3d.sceneObjects.type = "terrain";
+    renderer3d.activeScene = renderer3d.sceneObjects.scene;
+    renderer3d.activeCamera = renderer3d.sceneObjects.camera;
+  }
+
+  const { mesh, mesh2, mesh3, particles, basePositions, pBaseY, segW, segH } = renderer3d.sceneObjects;
+  const { bass, mid, high, energy, flux } = state.features;
+  const time = timeStamp * 0.001;
+
+  const positions = mesh.geometry.attributes.position.array;
+
+  // Multi-band frequency response
+  for (let i = 0; i <= segW; i++) {
+    for (let j = 0; j <= segH; j++) {
+      const idx = (i * (segH + 1) + j) * 3;
+      const x = basePositions[idx];
+      const y = basePositions[idx + 1];
+
+      // Bass: big slow waves
+      const bassWave = Math.sin(x * 0.06 + time * 1.5 + bass * 4) * (4 + bass * 12);
+
+      // Mids: medium detail waves
+      const midWave = Math.cos(y * 0.1 + time * 2.5 + mid * 3) * (2 + mid * 6);
+
+      // Highs: fine noise detail
+      const highWave = Math.sin((x + y) * 0.15 + time * 4 + high * 5) * (1 + high * 3);
+
+      // Flux: chaotic ripples
+      const fluxWave = Math.sin(x * 0.2 + time * 6) * Math.cos(y * 0.2 + time * 5) * flux * 5;
+
+      // Beat: sharp spike
+      const beatSpike = state.beatPulse * 6 * Math.exp(-((x * x + y * y) / 2000));
+
+      positions[idx + 2] = bassWave + midWave + highWave + fluxWave + beatSpike;
+    }
+  }
+
+  mesh.geometry.attributes.position.needsUpdate = true;
+  mesh.material.color.set(palette.accentA);
+  mesh.material.opacity = 0.3 + high * 0.25 + flux * 0.15;
+
+  // Layer 2 follows with delay and bass emphasis
+  mesh2.geometry.attributes.position.array.set(positions);
+  mesh2.geometry.attributes.position.needsUpdate = true;
+  mesh2.material.color.set(palette.accentB);
+  mesh2.material.opacity = 0.15 + bass * 0.2 + state.beatPulse * 0.15;
+  mesh2.position.y = -3 - bass * 3;
+
+  // Layer 3 - high frequency detail layer
+  mesh3.geometry.attributes.position.array.set(positions);
+  mesh3.geometry.attributes.position.needsUpdate = true;
+  mesh3.material.color.set(palette.accentC);
+  mesh3.material.opacity = 0.1 + high * 0.2;
+  mesh3.position.y = -6 - mid * 2;
+
+  // Particles bounce with terrain
+  const pPos = particles.geometry.attributes.position.array;
+  for (let i = 0; i < pBaseY.length; i++) {
+    const idx = i * 3;
+    pPos[idx + 1] = pBaseY[i] + Math.sin(time * 3 + i * 0.1) * energy * 5 + bass * 3;
+    pPos[idx] += Math.sin(time + i * 0.05) * flux * 0.1;
+    pPos[idx + 2] += Math.cos(time * 0.8 + i * 0.03) * flux * 0.1;
+  }
+  particles.geometry.attributes.position.needsUpdate = true;
+  particles.rotation.y += 0.001 + mid * 0.003;
+
+  // Camera flies over terrain
+  const camRadius = 50 + bass * 15;
+  renderer3d.activeCamera.position.x = Math.sin(time * 0.25) * camRadius;
+  renderer3d.activeCamera.position.z = Math.cos(time * 0.25) * camRadius;
+  renderer3d.activeCamera.position.y = 25 + Math.sin(time * 0.4) * 10 * energy + bass * 10;
+  renderer3d.activeCamera.lookAt(0, 0, 0);
+
+  renderer3d.renderer.render(renderer3d.activeScene, renderer3d.activeCamera);
+  ctx.drawImage(renderer3d.renderer.domElement, 0, 0, state.width, state.height);
+}
+
+function buildTorusScene(palette) {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(palette.bgDeep, 0.022);
+
+  const camera = new THREE.PerspectiveCamera(75, state.width / state.height, 0.1, 1000);
+  camera.position.z = 35;
+
+  const threeColors = paletteToThreeColors(palette);
+
+  // Main torus knot with high resolution
+  const geo = new THREE.TorusKnotGeometry(8, 2.8, 150, 40, 2, 3);
+  const basePositions = geo.attributes.position.array.slice();
+  const mat = new THREE.MeshBasicMaterial({
+    color: threeColors.accentA,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.5,
+    blending: THREE.AdditiveBlending,
+  });
+  const knot = new THREE.Mesh(geo, mat);
+  knot.userData.basePositions = basePositions;
+  scene.add(knot);
+
+  // Secondary knot - different parameters
+  const geo2 = new THREE.TorusKnotGeometry(6, 2, 100, 30, 3, 2);
+  const basePositions2 = geo2.attributes.position.array.slice();
+  const mat2 = new THREE.MeshBasicMaterial({
+    color: threeColors.accentB,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.3,
+    blending: THREE.AdditiveBlending,
+  });
+  const knot2 = new THREE.Mesh(geo2, mat2);
+  knot2.userData.basePositions = basePositions2;
+  scene.add(knot2);
+
+  // Inner solid glow
+  const mat3 = new THREE.MeshBasicMaterial({
+    color: threeColors.accentC,
+    transparent: true,
+    opacity: 0.1,
+    blending: THREE.AdditiveBlending,
+  });
+  const knot3 = new THREE.Mesh(geo.clone(), mat3);
+  knot3.scale.setScalar(0.6);
+  scene.add(knot3);
+
+  // Warp speed particles
+  const pGeo = new THREE.BufferGeometry();
+  const pCount = 1000;
+  const pPos = new Float32Array(pCount * 3);
+  const pSpeed = new Float32Array(pCount);
+  const pAngle = new Float32Array(pCount);
+  for (let i = 0; i < pCount; i++) {
+    pAngle[i] = Math.random() * Math.PI * 2;
+    const radius = 15 + Math.random() * 30;
+    pPos[i * 3] = Math.cos(pAngle[i]) * radius;
+    pPos[i * 3 + 1] = Math.sin(pAngle[i]) * radius;
+    pPos[i * 3 + 2] = (Math.random() - 0.5) * 60;
+    pSpeed[i] = 0.2 + Math.random() * 0.8;
+  }
+  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+  const pMat = new THREE.PointsMaterial({
+    color: threeColors.accentC,
+    size: 0.6,
+    transparent: true,
+    opacity: 0.8,
+    blending: THREE.AdditiveBlending,
+  });
+  const pMesh = new THREE.Points(pGeo, pMat);
+  scene.add(pMesh);
+
+  // Trail particles (lines from center)
+  const tGeo = new THREE.BufferGeometry();
+  const tCount = 100;
+  const tPos = new Float32Array(tCount * 6);
+  tGeo.setAttribute("position", new THREE.BufferAttribute(tPos, 3));
+  const tMat = new THREE.LineBasicMaterial({
+    color: threeColors.accentA,
+    transparent: true,
+    opacity: 0.3,
+    blending: THREE.AdditiveBlending,
+  });
+  const trails = new THREE.LineSegments(tGeo, tMat);
+  scene.add(trails);
+
+  return { scene, camera, knot, knot2, knot3, particles: pMesh, pSpeed, pAngle, trails, threeColors };
+}
+
+function drawTorusScene(timeStamp, palette) {
+  initThreeJS();
+
+  if (!renderer3d.sceneObjects || renderer3d.sceneObjects.type !== "torus") {
+    disposeThreeScene();
+    renderer3d.sceneObjects = buildTorusScene(palette);
+    renderer3d.sceneObjects.type = "torus";
+    renderer3d.activeScene = renderer3d.sceneObjects.scene;
+    renderer3d.activeCamera = renderer3d.sceneObjects.camera;
+  }
+
+  const { knot, knot2, knot3, particles, pSpeed, pAngle, trails, threeColors } = renderer3d.sceneObjects;
+  const { bass, mid, high, energy, flux } = state.features;
+  const time = timeStamp * 0.001;
+
+  // Main knot - vertex displacement
+  const knotPositions = knot.geometry.attributes.position.array;
+  const knotBase = knot.userData.basePositions;
+  for (let i = 0; i < knotPositions.length / 3; i++) {
+    const idx = i * 3;
+    const bx = knotBase[idx];
+    const by = knotBase[idx + 1];
+    const bz = knotBase[idx + 2];
+
+    const noise = Math.sin(time * 3 + i * 0.2) * mid * 3;
+    const twist = Math.cos(time * 2 + i * 0.1) * flux * 2;
+    const expand = bass > 0.5 ? bass * 4 : 0;
+
+    knotPositions[idx] = bx + noise + bx * expand * 0.1;
+    knotPositions[idx + 1] = by + twist + by * expand * 0.1;
+    knotPositions[idx + 2] = bz + noise * 0.5 + bz * expand * 0.1;
+  }
+  knot.geometry.attributes.position.needsUpdate = true;
+
+  knot.rotation.x += 0.005 + energy * 0.01;
+  knot.rotation.y += 0.008 + bass * 0.015;
+  knot.scale.setScalar(1 + bass * 0.25 + state.beatPulse * 0.15);
+  knot.material.color.set(palette.accentA);
+  knot.material.opacity = 0.3 + high * 0.3 + flux * 0.1;
+
+  // Secondary knot
+  const knot2Positions = knot2.geometry.attributes.position.array;
+  const knot2Base = knot2.userData.basePositions;
+  for (let i = 0; i < knot2Positions.length / 3; i++) {
+    const idx = i * 3;
+    knot2Positions[idx] = knot2Base[idx] + Math.sin(time * 4 + i * 0.3) * high * 2;
+    knot2Positions[idx + 1] = knot2Base[idx + 1] + Math.cos(time * 3 + i * 0.2) * high * 2;
+    knot2Positions[idx + 2] = knot2Base[idx + 2] + Math.sin(time * 2 + i * 0.1) * mid;
+  }
+  knot2.geometry.attributes.position.needsUpdate = true;
+
+  knot2.rotation.x = knot.rotation.x * 1.2;
+  knot2.rotation.y = knot.rotation.y * 0.8;
+  knot2.scale.setScalar(1 + bass * 0.15 + flux * 0.1);
+  knot2.material.color.set(palette.accentB);
+  knot2.material.opacity = 0.2 + mid * 0.2;
+
+  // Inner glow
+  knot3.rotation.x = -knot.rotation.x * 0.5;
+  knot3.rotation.y = -knot.rotation.y * 0.5;
+  knot3.scale.setScalar(0.6 + bass * 0.2 + state.beatPulse * 0.1);
+  knot3.material.color.set(palette.accentC);
+  knot3.material.opacity = 0.05 + bass * 0.15 + state.beatPulse * 0.1;
+
+  // Warp particles
+  const pPos = particles.geometry.attributes.position.array;
+  const warpSpeed = 1 + energy * 5 + bass * 3;
+
+  for (let i = 0; i < pSpeed.length; i++) {
+    const idx = i * 3;
+
+    // Move particles along z (warp speed effect)
+    pPos[idx + 2] += pSpeed[i] * warpSpeed;
+
+    // Reset if too far
+    if (pPos[idx + 2] > 50) {
+      pPos[idx + 2] = -50;
+      const radius = 15 + Math.random() * 25;
+      pAngle[i] = Math.random() * Math.PI * 2;
+      pPos[idx] = Math.cos(pAngle[i]) * radius;
+      pPos[idx + 1] = Math.sin(pAngle[i]) * radius;
+    }
+
+    // Spiral in during high flux
+    if (flux > 0.3) {
+      const dist = Math.sqrt(pPos[idx] ** 2 + pPos[idx + 1] ** 2);
+      if (dist > 5) {
+        pPos[idx] *= 0.99;
+        pPos[idx + 1] *= 0.99;
+      }
+    }
+  }
+  particles.geometry.attributes.position.needsUpdate = true;
+  particles.rotation.z += 0.002 + flux * 0.005;
+  particles.material.color.set(palette.accentC);
+  particles.material.size = 0.6 + bass * 0.8;
+
+  // Trail lines from center outward
+  const tPos = trails.geometry.attributes.position.array;
+  const trailCount = tPos.length / 6;
+  for (let i = 0; i < trailCount; i++) {
+    const idx = i * 6;
+    const angle = time * 0.5 + (i / trailCount) * Math.PI * 2;
+    const length = 10 + bass * 20 + state.beatPulse * 15;
+    const wobble = Math.sin(time * 3 + i) * 3;
+
+    tPos[idx] = 0;
+    tPos[idx + 1] = 0;
+    tPos[idx + 2] = 0;
+    tPos[idx + 3] = Math.cos(angle) * length + wobble;
+    tPos[idx + 4] = Math.sin(angle) * length + wobble;
+    tPos[idx + 5] = Math.sin(time * 2 + i) * 5;
+  }
+  trails.geometry.attributes.position.needsUpdate = true;
+  trails.material.color.set(palette.accentA);
+  trails.material.opacity = 0.1 + bass * 0.3 + state.beatPulse * 0.2;
+
+  // Camera movement
+  renderer3d.activeCamera.position.z = 35 - energy * 10;
+  renderer3d.activeCamera.position.x = Math.sin(time * 0.5) * 10 * energy;
+  renderer3d.activeCamera.position.y = Math.cos(time * 0.3) * 8 * energy;
+  renderer3d.activeCamera.lookAt(0, 0, 0);
+
+  renderer3d.renderer.render(renderer3d.activeScene, renderer3d.activeCamera);
+  ctx.drawImage(renderer3d.renderer.domElement, 0, 0, state.width, state.height);
 }
 
 function drawBackdrop(timeStamp, palette) {
@@ -1587,28 +2726,52 @@ function drawIdleScreen(timeStamp, palette) {
   ctx.restore();
 }
 
+const threeDScenes = new Set(["nebula", "crystalline", "terrain", "torus"]);
+
 function drawActiveScene(timeStamp, deltaMs) {
   const palette = getPalette();
-  drawBackdrop(timeStamp, palette);
-
   const scene = ui.sceneSelect.value === "auto" ? state.autoScene : ui.sceneSelect.value;
+  const is3D = threeDScenes.has(scene);
+
+  // Dispose Three.js resources when switching away from 3D scenes
+  if (!is3D && renderer3d.sceneObjects) {
+    disposeThreeScene();
+  }
+
   let useDefaultBandOverlay = true;
 
-  if (scene === "pulse") {
-    drawPulseTunnel(timeStamp, palette);
-  } else if (scene === "particles") {
-    drawParticleStorm(timeStamp, palette);
-  } else if (scene === "ribbon") {
-    drawWaveRibbon(timeStamp, palette);
-  } else if (scene === "bloom") {
-    drawOrbitalBloom(timeStamp, palette);
-  } else if (scene === "bassforge") {
-    drawBassForge(timeStamp, palette);
-  } else if (scene === "mercury") {
-    drawMercuryScene(timeStamp, palette);
-    useDefaultBandOverlay = false;
+  if (is3D) {
+    // 3D scenes render their own background via Three.js
+    ctx.clearRect(0, 0, state.width, state.height);
+
+    if (scene === "nebula") {
+      drawNebulaScene(timeStamp, palette);
+    } else if (scene === "crystalline") {
+      drawCrystallineScene(timeStamp, palette);
+    } else if (scene === "terrain") {
+      drawTerrainScene(timeStamp, palette);
+    } else if (scene === "torus") {
+      drawTorusScene(timeStamp, palette);
+    }
   } else {
-    drawSpectrumFlux(timeStamp, palette);
+    drawBackdrop(timeStamp, palette);
+
+    if (scene === "pulse") {
+      drawPulseTunnel(timeStamp, palette);
+    } else if (scene === "particles") {
+      drawParticleStorm(timeStamp, palette);
+    } else if (scene === "ribbon") {
+      drawWaveRibbon(timeStamp, palette);
+    } else if (scene === "bloom") {
+      drawOrbitalBloom(timeStamp, palette);
+    } else if (scene === "bassforge") {
+      drawBassForge(timeStamp, palette);
+    } else if (scene === "mercury") {
+      drawMercuryScene(timeStamp, palette);
+      useDefaultBandOverlay = false;
+    } else {
+      drawSpectrumFlux(timeStamp, palette);
+    }
   }
 
   if (useDefaultBandOverlay) {
@@ -1666,9 +2829,22 @@ async function startVisuals() {
   try {
     await ensureAudioEngine();
 
-    if (ui.sourceMode.value === "device") {
+    const mode = ui.sourceMode.value;
+
+    if (mode === "device") {
       await connectDeviceInput();
       await refreshAudioDevices();
+    } else if (mode === "youtube") {
+      const url = ui.youtubeUrl?.value?.trim();
+      const canReuse = state.mediaElement && url && url === state.youtubeUrl;
+
+      if (canReuse) {
+        await state.mediaElement.play();
+        updateFileTransportUi(true);
+        setMessage("Resumed YouTube stream.", "success");
+      } else {
+        await connectYouTubeInput();
+      }
     } else {
       const selectedFile = ui.audioFile.files?.[0];
       const nextToken = selectedFile
@@ -1697,7 +2873,8 @@ async function startVisuals() {
 }
 
 function stopVisuals() {
-  if (ui.sourceMode.value === "file" && state.mediaElement) {
+  const mode = ui.sourceMode.value;
+  if ((mode === "file" || mode === "youtube") && state.mediaElement) {
     state.mediaElement.pause();
   } else {
     disconnectCurrentSource();
@@ -1916,6 +3093,10 @@ function bindEvents() {
     if (state.running && ui.sourceMode.value === "file") {
       startVisuals();
     }
+  });
+
+  ui.youtubeUrl?.addEventListener("input", () => {
+    updateFileTransportUi(true);
   });
 
   ui.deviceSelect.addEventListener("change", () => {
