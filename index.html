@@ -11,6 +11,14 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
   </head>
   <body>
     <div class="noise-layer" aria-hidden="true"></div>
@@ -73,6 +81,7 @@
               <select id="sourceMode">
                 <option value="device">Live Input (Microphone / Interface / Loopback)</option>
                 <option value="file">Audio File (Test Playback)</option>
+                <option value="youtube">YouTube Stream</option>
               </select>
             </label>
 
@@ -84,6 +93,11 @@
             <label id="fileField" class="field" hidden>
               <span>Audio File</span>
               <input id="audioFile" type="file" accept="audio/*" />
+            </label>
+
+            <label id="youtubeField" class="field" hidden>
+              <span>YouTube URL</span>
+              <input id="youtubeUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." />
             </label>
 
             <div id="fileTransport" class="file-transport" hidden>
@@ -108,6 +122,10 @@
                 <option value="bassforge">Bass Forge</option>
                 <option value="spectrum">Spectrum Flux</option>
                 <option value="mercury">Mercury Lattice</option>
+                <option value="nebula">Nebula Field (3D)</option>
+                <option value="crystalline">Crystalline (3D)</option>
+                <option value="terrain">Terrain Wave (3D)</option>
+                <option value="torus">Torus Knot (3D)</option>
               </select>
             </label>
 
@@ -224,6 +242,6 @@
       </section>
     </main>
 
-    <script src="app.js"></script>
+    <script type="module" src="app.js"></script>
   </body>
 </html>
