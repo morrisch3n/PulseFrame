@@ -2,6 +2,7 @@ import * as kaleidoscope from './scenes/shader-kaleidoscope.js';
 import * as voxelField from './scenes/voxel-field.js';
 import * as lightBeams from './scenes/light-beams.js';
 import * as marchingBlob from './scenes/marching-cubes-blob.js';
+import * as raymarchedTunnel from './scenes/raymarched-tunnel.js';
 
 const canvas = document.getElementById("vjCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -91,6 +92,7 @@ const sceneNames = {
   voxelfield: "Voxel Field",
   lightbeams: "Light Beams",
   marchingblob: "Marching Blob",
+  raymarched: "Ray Tunnel",
 };
 
 const scenePool = [
@@ -105,6 +107,7 @@ const scenePool = [
   "voxelfield",
   "lightbeams",
   "marchingblob",
+  "raymarched",
 ];
 
 const sceneRegistry = {
@@ -142,6 +145,13 @@ const sceneRegistry = {
     draw: marchingBlob.draw,
     resize: marchingBlob.resize,
     destroy: marchingBlob.destroy,
+  },
+  raymarched: {
+    backend: "webgl",
+    init: raymarchedTunnel.init,
+    draw: raymarchedTunnel.draw,
+    resize: raymarchedTunnel.resize,
+    destroy: raymarchedTunnel.destroy,
   },
 };
 
