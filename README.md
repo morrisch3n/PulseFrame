@@ -11,13 +11,13 @@ PulseFrame is structured as a single-page visual performance app with a separate
 - `index.html`: main live performance UI
 - `instructions.html`: usage guide for live input and visual controls
 - `styles.css`: visual system and responsive layout
-- `app.js`: audio engine, UI wiring, scene director, and canvas renderer
+- `app.js`: audio engine, UI wiring, scene dispatch, and canvas renderer
 
 ## Features
 
 - Real-time audio-reactive visuals using microphone, line-in, interface, or loopback input
 - Audio file playback mode for testing loops without external hardware
-- Multiple visual scenes with manual selection or automatic scene switching
+- Multiple visual scenes with manual selection, shuffle, and mood-seeded looks
 - Palette switching and mood-based style seeding
 - On-screen HUD for bass, mids, highs, energy, BPM, volume, flux, and latency
 - Keyboard shortcuts for scene switching, fullscreen, and manual beat triggers
@@ -48,12 +48,10 @@ flowchart LR
   C --> D["Frequency + time-domain buffers"]
   D --> E["Feature extraction<br/>bass / mid / high / energy / flux / rms"]
   E --> F["Beat detection + BPM estimate"]
-  E --> G["Auto scene director"]
-  F --> G
-  G --> H["Canvas scene renderer"]
+  E --> H["Canvas scene renderer"]
+  F --> H
   H --> I["HUD + overlays + fullscreen output"]
-  J["Keyboard / UI controls"] --> G
-  J --> H
+  J["Keyboard / UI controls"] --> H
 ```
 
 ## Main Code Organization
@@ -63,7 +61,7 @@ flowchart LR
 At the top of `app.js`, the app collects DOM references into a single `ui` object and defines:
 
 - `sceneNames`: scene id to label mapping
-- `scenePool`: scene ids available to the auto director
+- `scenePool`: scene ids available to shuffle
 - `palettes`: reusable color systems
 - `state`: all runtime state for rendering, audio, transport, BPM, and controls
 
@@ -88,7 +86,7 @@ The analyzer reads both frequency-domain and time-domain data every animation fr
 - `flux`
 - `rms`
 
-Those features drive both scene animation and scene selection.
+Those features drive scene animation.
 
 ### 3. Beat detection and BPM estimation
 
@@ -101,21 +99,13 @@ Beat detection is based on dynamic energy plus spectral flux, not on track metad
 
 This makes the visuals react to real signal changes without requiring track metadata.
 
-### 4. Scene director
+### 4. Scene selection
 
 The scene system supports:
 
-- manual scene locking
-- `AI Director` auto mode
+- manual scene locking via the dropdown or number hotkeys
 - shuffle mode
-- prompt-based styling
-
-In auto mode, `chooseSceneFromFeatures()` scores scenes against current audio features. For example:
-
-- bass-heavy material favors `Bass Forge` or `Pulse Tunnel`
-- mid-heavy material favors `Wave Ribbon`
-- transient/high-frequency material can favor `Particle Storm`
-- mixed/high-motion passages can favor `Spectrum Flux` or `Mercury Lattice`
+- prompt-based styling (mood input seeds scene + palette + sliders)
 
 ### 5. Renderer
 
@@ -224,7 +214,6 @@ Typical setup:
 ## Future Extension Points
 
 - Add more scene functions without changing the overall architecture
-- Replace heuristic scene scoring with a more advanced director
 - Save presets for palettes, moods, and control settings
 - Add OSC, DMX, or lighting sync integrations
 - Add recording/export support for rendered visuals

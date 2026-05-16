@@ -48,7 +48,6 @@ const ui = {
 };
 
 const sceneNames = {
-  auto: "AI Director",
   pulse: "Pulse Tunnel",
   particles: "Particle Storm",
   ribbon: "Wave Ribbon",
@@ -162,8 +161,6 @@ const state = {
   loadedFileToken: "",
   lastBeatAt: 0,
   energyHistory: [],
-  lastSceneSwitchAt: 0,
-  autoScene: "pulse",
   promptSeed: 0,
   promptWords: [],
   textBursts: [],
@@ -413,7 +410,7 @@ function normalizePresetEntry(entry) {
     name,
     updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
     data: {
-      scene: typeof normalizedScene === "string" && sceneNames[normalizedScene] ? normalizedScene : "auto",
+      scene: typeof normalizedScene === "string" && sceneNames[normalizedScene] ? normalizedScene : "pulse",
       palette: typeof data.palette === "string" && palettes[data.palette] ? data.palette : "solar",
       mood: typeof data.mood === "string" ? data.mood : "",
       sensitivity: typeof data.sensitivity === "string" ? data.sensitivity : ui.sensitivity.value,
@@ -631,9 +628,8 @@ function setBadgeState(mode) {
 }
 
 function updateSceneBadge() {
-  const selected = ui.sceneSelect.value;
-  const activeScene = selected === "auto" ? state.autoScene : selected;
-  ui.sceneBadge.textContent = `Scene: ${sceneNames[activeScene]}`;
+  const scene = ui.sceneSelect.value;
+  ui.sceneBadge.textContent = `Scene: ${sceneNames[scene] || "Unknown"}`;
 }
 
 function setMeter(fillElement, value) {
@@ -685,42 +681,6 @@ function syncSettingsFromSliders() {
   setSliderOutputs();
 }
 
-function chooseSceneFromFeatures() {
-  const { bass, mid, high, flux, rms } = state.features;
-  const scores = {
-    pulse: bass * 1.22 + state.beatPulse * 0.6 + rms * 0.35,
-    particles: high * 1.22 + flux * 0.9 + state.beatPulse * 0.2,
-    ribbon: mid * 1.25 + (1 - rms) * 0.4 + bass * 0.18,
-    bloom: rms * 1.05 + mid * 0.8 + state.beatPulse * 0.45,
-    bassforge: bass * 1.95 + state.beatPulse * 0.7 + rms * 0.2,
-    spectrum: rms * 1.1 + flux * 1.15 + bass * 0.35 + high * 0.5,
-    mercury: bass * 1.05 + mid * 1.4 + rms * 1.15 + state.beatPulse * 0.3,
-  };
-
-  let bestScene = "pulse";
-  let bestScore = Number.NEGATIVE_INFINITY;
-  Object.entries(scores).forEach(([scene, score]) => {
-    if (score > bestScore) {
-      bestScore = score;
-      bestScene = scene;
-    }
-  });
-
-  return bestScene;
-}
-
-function maybeSwitchAutoScene(timeStamp) {
-  if (ui.sceneSelect.value !== "auto") return;
-  if (timeStamp - state.lastSceneSwitchAt < 9000) return;
-
-  const nextScene = chooseSceneFromFeatures();
-  if (nextScene === state.autoScene) return;
-
-  state.autoScene = nextScene;
-  state.lastSceneSwitchAt = timeStamp;
-  updateSceneBadge();
-}
-
 function pushTextBurst() {
   if (!state.promptWords.length) return;
 
@@ -748,7 +708,6 @@ function registerBeat(timeStamp, strength) {
   state.beatPulse = clamp(0.45 + strength * 1.5, 0.45, 1.75);
 
   pushTextBurst();
-  maybeSwitchAutoScene(timeStamp);
 }
 
 function clearAudioData() {
@@ -1591,7 +1550,7 @@ function drawActiveScene(timeStamp, deltaMs) {
   const palette = getPalette();
   drawBackdrop(timeStamp, palette);
 
-  const scene = ui.sceneSelect.value === "auto" ? state.autoScene : ui.sceneSelect.value;
+  const scene = ui.sceneSelect.value;
   let useDefaultBandOverlay = true;
 
   if (scene === "pulse") {
@@ -1721,7 +1680,7 @@ function shuffleLook() {
   const sceneIndex = Math.floor(Math.random() * scenePool.length);
 
   ui.paletteSelect.value = paletteKeys[paletteIndex];
-  ui.sceneSelect.value = Math.random() > 0.52 ? "auto" : scenePool[sceneIndex];
+  ui.sceneSelect.value = scenePool[sceneIndex];
 
   applyPaletteToUi();
   updateSceneBadge();
@@ -1747,9 +1706,7 @@ function applyMoodPrompt() {
   ui.paletteSelect.value = paletteKeys[seed % paletteKeys.length];
 
   const forcedScene = scenePool[(seed >> 3) % scenePool.length];
-  if (ui.sceneSelect.value !== "auto") {
-    ui.sceneSelect.value = forcedScene;
-  }
+  ui.sceneSelect.value = forcedScene;
 
   const mappedSensitivity = 0.75 + ((seed % 100) / 100) * 0.9;
   const mappedBoost = 0.75 + (((seed >> 5) % 100) / 100) * 1.35;
@@ -1807,14 +1764,13 @@ async function toggleFullscreen() {
 
 function handleSceneHotkey(key) {
   const sceneMap = {
-    "1": "auto",
-    "2": "pulse",
-    "3": "particles",
-    "4": "ribbon",
-    "5": "bloom",
-    "6": "bassforge",
-    "7": "spectrum",
-    "8": "mercury",
+    "1": "pulse",
+    "2": "particles",
+    "3": "ribbon",
+    "4": "bloom",
+    "5": "bassforge",
+    "6": "spectrum",
+    "7": "mercury",
   };
 
   const mapped = sceneMap[key];
