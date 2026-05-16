@@ -8,10 +8,11 @@ The project is intentionally lightweight: no build step, no framework, and no ba
 
 PulseFrame is structured as a single-page visual performance app with a separate guide page:
 
-- `index.html`: main live performance UI
-- `instructions.html`: usage guide for live input and visual controls
-- `styles.css`: visual system and responsive layout
-- `app.js`: audio engine, UI wiring, scene dispatch, and canvas renderer
+- `src/index.html`: main live performance UI
+- `src/instructions.html`: usage guide for live input and visual controls
+- `src/styles.css`: visual system and responsive layout
+- `src/app.js`: audio engine, UI wiring, scene dispatch, and canvas renderer
+- `src/scenes/`: per-scene modules (WebGL / Three.js scenes live here as `init/draw/resize/destroy` exports)
 
 ## Features
 
@@ -120,17 +121,12 @@ The main render loop is `renderFrame()`. On each frame it:
 7. updates the HUD
 8. schedules the next frame
 
-Each visual mode is implemented as its own draw function, such as:
+Scenes come in two flavors:
 
-- `drawPulseTunnel()`
-- `drawParticleStorm()`
-- `drawWaveRibbon()`
-- `drawOrbitalBloom()`
-- `drawBassForge()`
-- `drawSpectrumFlux()`
-- `drawMercuryLattice()`
+1. **Canvas 2D scenes** (in `app.js`): each is a `drawXxx()` function — `drawPulseTunnel`, `drawParticleStorm`, `drawWaveRibbon`, `drawOrbitalBloom`, `drawBassForge`, `drawSpectrumFlux`, `drawMercuryLattice`.
+2. **WebGL / Three.js scenes** (in `src/scenes/`): each is its own module with `init / draw / resize / destroy` exports — e.g. `shader-kaleidoscope.js`, `voxel-field.js`, `light-beams.js`, `marching-cubes-blob.js`.
 
-This makes the renderer easy to extend: add a scene function, register it in `sceneNames` and `scenePool`, then route it in `drawActiveScene()`.
+To add a new scene: drop a module under `src/scenes/`, register it in `sceneRegistry` + `sceneNames` + `scenePool` inside `app.js`, then add an `<option>` to the dropdown in `src/index.html`. Backends supported in the registry: `2d`, `webgl`, `p5` (the dispatcher in `drawActiveScene()` calls `switchActiveBackend()` to toggle layer visibility automatically).
 
 ### 6. Interaction layer
 
@@ -142,6 +138,8 @@ Live interaction is handled through:
 
 ## Scene List
 
+**Canvas 2D**
+
 - `Pulse Tunnel`
 - `Particle Storm`
 - `Wave Ribbon`
@@ -150,42 +148,53 @@ Live interaction is handled through:
 - `Spectrum Flux`
 - `Mercury Lattice`
 
+**WebGL / Three.js**
+
+- `Kaleidoscope` — 8-segment fragment-shader symmetry, section-aware brightness, BPM-locked rotation
+- `Voxel Field` — 28x28 InstancedMesh FFT spectrum wall with bloom + beat ripple ring
+- `Light Beams` — 36 per-band light shafts arranged on an arc (concert-lighting metaphor)
+- `Marching Blob` — mercury-liquid central isosurface with orbital satellites + beat-triggered expanding rings
+
 ## File Structure
 
 ```text
 .
-├── app.js
-├── index.html
-├── instructions.html
-├── README.md
-└── styles.css
+├── src/
+│   ├── index.html          # main stage
+│   ├── instructions.html   # usage guide
+│   ├── styles.css
+│   ├── app.js              # audio engine + Canvas 2D scenes + dispatcher
+│   ├── scenes/             # WebGL / Three.js scene modules
+│   └── demos/              # standalone exploration sketches (dev-only)
+├── vite.config.js
+├── package.json
+├── .github/workflows/deploy.yml   # GitHub Pages auto-deploy
+└── README.md
 ```
 
 ## Running Locally
 
-Because live audio permissions are more reliable on secure or local HTTP origins, use a local server instead of opening the files directly with `file://`.
-
-Example:
+Requires Node.js 20+.
 
 ```bash
-python3 -m http.server 8000
+npm install
+npm run dev
 ```
 
-Then open:
+This starts the Vite dev server. Open the URL it prints (usually `http://localhost:5173/PulseFrame/`).
 
-- `http://localhost:8000/index.html`
-- `http://localhost:8000/instructions.html`
+For a production preview:
+
+```bash
+npm run build
+npm run preview
+```
 
 ## Deployment
 
-This project is static and can be deployed directly to:
+This project is deployed to GitHub Pages via GitHub Actions. Every push to `main` triggers `.github/workflows/deploy.yml` which runs `npm run build` and uploads the `dist/` directory.
 
-- GitHub Pages
-- Netlify
-- Vercel static hosting
-- any HTTPS web server
-
-For live input mode, deploy over HTTPS so browser media permissions work correctly.
+For live input mode the deploy must be over HTTPS so browser media permissions work correctly (GitHub Pages provides this by default).
 
 ## Recommended Browser Support
 
