@@ -1,5 +1,6 @@
 import * as kaleidoscope from './scenes/shader-kaleidoscope.js';
 import * as voxelField from './scenes/voxel-field.js';
+import * as lightBeams from './scenes/light-beams.js';
 
 const canvas = document.getElementById("vjCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -87,6 +88,7 @@ const sceneNames = {
   mercury: "Mercury Lattice",
   kaleidoscope: "Kaleidoscope",
   voxelfield: "Voxel Field",
+  lightbeams: "Light Beams",
 };
 
 const scenePool = [
@@ -99,6 +101,7 @@ const scenePool = [
   "mercury",
   "kaleidoscope",
   "voxelfield",
+  "lightbeams",
 ];
 
 const sceneRegistry = {
@@ -122,6 +125,13 @@ const sceneRegistry = {
     draw: voxelField.draw,
     resize: voxelField.resize,
     destroy: voxelField.destroy,
+  },
+  lightbeams: {
+    backend: "webgl",
+    init: lightBeams.init,
+    draw: lightBeams.draw,
+    resize: lightBeams.resize,
+    destroy: lightBeams.destroy,
   },
 };
 
