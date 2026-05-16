@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { MarchingCubes } from 'three/examples/jsm/objects/MarchingCubes.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 let renderer = null;
 let scene = null;
 let camera = null;
+let composer = null;
+let bloom = null;
 let mc = null;
 let material = null;
 let satellites = null;
@@ -23,6 +28,7 @@ export function init({ layers }) {
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setClearColor(0x000000, 1);
 
   scene = new THREE.Scene();
@@ -32,29 +38,38 @@ export function init({ layers }) {
   camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 30);
   camera.position.set(0, 0, 8);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.25));
-  keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.2));
+  keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
   keyLight.position.set(2, 3, 4);
   scene.add(keyLight);
   fillLight = new THREE.DirectionalLight(0xaaccff, 0.55);
   fillLight.position.set(-3, -1, 2);
   scene.add(fillLight);
 
-  // resolution 22 — 22³ = 10,648 cells (10x fewer than the 48 we started with)
+  // resolution 22 — 22³ = 10,648 cells (10x fewer than the original 48³ = 110k)
   const resolution = 22;
 
-  // MeshLambertMaterial = no PBR (no metalness/roughness math per fragment).
-  // Has emissive support so we can fake the bloom-style glow on the surface
-  // itself, killing the need for UnrealBloomPass entirely.
-  material = new THREE.MeshLambertMaterial({
+  // MeshPhongMaterial: specular highlights without PBR cost — bloom picks up
+  // the specular pop to create the halo. Sweet spot for quality vs perf.
+  material = new THREE.MeshPhongMaterial({
     color: 0xffffff,
     emissive: 0x000000,
+    specular: 0xaaaaaa,
+    shininess: 70,
   });
 
   mc = new MarchingCubes(resolution, material, false, false, 100000);
-  mc.scale.set(2.0, 2.0, 2.0);  // smaller blob → big clearance from camera at z=8
+  mc.scale.set(2.0, 2.0, 2.0);
   mc.isolation = 80;
   scene.add(mc);
+
+  // bring bloom back — sharp radius (0.40) avoids the black-border artifact,
+  // and at resolution 22 the underlying scene is cheap enough that the bloom
+  // multi-pass blur is now the dominant cost (but acceptable).
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.40, 0.55);
+  composer.addPass(bloom);
 
   // 5 orbital satellites (was 8) — fewer addBall calls per frame
   satellites = [];
@@ -75,6 +90,7 @@ export function init({ layers }) {
 export function resize({ width, height }) {
   if (!renderer) return;
   renderer.setSize(width, height, false);
+  composer.setSize(width, height);
   camera.aspect = width / Math.max(1, height);
   camera.updateProjectionMatrix();
 }
@@ -90,7 +106,6 @@ export function draw(timeStamp, palette, state) {
     lastBeatSeen = state.lastBeatAt;
     if (beatRings.length > 4) beatRings.shift();
   }
-  // cull expired
   for (let i = beatRings.length - 1; i >= 0; i -= 1) {
     if (tSec - beatRings[i].spawnAt > 1.4) beatRings.splice(i, 1);
   }
@@ -119,7 +134,7 @@ export function draw(timeStamp, palette, state) {
   for (let r = 0; r < beatRings.length; r += 1) {
     const ring = beatRings[r];
     const age = tSec - ring.spawnAt;
-    const ringR = 0.05 + age * 0.14;     // slower expansion stays more central
+    const ringR = 0.05 + age * 0.14;
     const fade = Math.max(0, 1 - age / 1.4);
     for (let k = 0; k < 4; k += 1) {
       const a = (k / 4) * Math.PI * 2 + age * 0.6;
@@ -139,22 +154,24 @@ export function draw(timeStamp, palette, state) {
   const colB = new THREE.Color(palette.accentB);
   const colC = new THREE.Color(palette.accentC);
   material.color.copy(colB).lerp(colA, f.bass * 0.6 + beatNorm * 0.4);
-  // emissive faked-bloom — surface glow scales with high freq + beat + section
-  const emisStrength = f.high * 0.45 + beatNorm * 0.35 + state.sectionEnv * 0.25;
+  // emissive lift gives bloom more signal to pick up on beat/high
+  const emisStrength = f.high * 0.25 + beatNorm * 0.20 + state.sectionEnv * 0.15;
   material.emissive.copy(colC).multiplyScalar(emisStrength);
+
+  // bloom strength tracks beat + section — chorus = brighter halo
+  bloom.strength = 0.55 + beatNorm * 0.55 + state.sectionEnv * 0.45;
 
   // rotation
   mc.rotation.y = tSec * 0.18;
   mc.rotation.x = Math.sin(tSec * 0.3) * 0.15;
 
-  // camera drift — very gentle, no bass dolly (eliminates a clipping vector)
+  // camera drift — no bass dolly to keep clipping margin
   camera.position.x = Math.sin(tSec * 0.22) * 0.5;
   camera.position.y = Math.cos(tSec * 0.18) * 0.3;
   camera.position.z = 8;
   camera.lookAt(0, 0, 0);
 
-  // direct render — no composer, no bloom pass
-  renderer.render(scene, camera);
+  composer.render();
 }
 
 export function destroy() {
@@ -163,10 +180,13 @@ export function destroy() {
   mc.material.dispose();
   if (keyLight) scene.remove(keyLight);
   if (fillLight) scene.remove(fillLight);
+  composer.dispose();
   renderer.dispose();
   renderer = null;
   scene = null;
   camera = null;
+  composer = null;
+  bloom = null;
   mc = null;
   material = null;
   satellites = null;
