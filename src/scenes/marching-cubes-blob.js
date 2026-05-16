@@ -34,8 +34,8 @@ export function init({ layers }) {
   scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x000000, 0.08);
 
-  camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 30);
-  camera.position.set(0, 0, 5);
+  camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 30);
+  camera.position.set(0, 0, 6.5);
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.15));
   keyLight = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -45,20 +45,17 @@ export function init({ layers }) {
   fillLight.position.set(-3, -1, 2);
   scene.add(fillLight);
 
-  // resolution 36 instead of 48 — 2.4x fewer voxel cells per frame
-  const resolution = 36;
-  // dropped metalness 0.85 → 0.55: without an envMap, high metalness reflects
-  // the (pure black) scene background and the blob looks dark + lifeless.
-  // Lower metalness puts more weight on the diffuse term so directional lights
-  // actually paint the surface.
+  // resolution 28 — 28³ = 21,952 cells (vs 36³ = 46,656, vs 48³ = 110k)
+  // disable UVs and colors — we don't use them, saves attribute-buffer writes per frame
+  const resolution = 28;
   material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     metalness: 0.55,
     roughness: 0.24,
     envMapIntensity: 1.0,
   });
-  mc = new MarchingCubes(resolution, material, true, true, 100000);
-  mc.scale.set(3.4, 3.4, 3.4);   // fill more of frame so empty bg shrinks
+  mc = new MarchingCubes(resolution, material, false, false, 100000);
+  mc.scale.set(2.6, 2.6, 2.6);   // smaller blob → more clearance from camera
   mc.isolation = 80;
   scene.add(mc);
 
@@ -117,11 +114,14 @@ export function draw(timeStamp, palette, state) {
   const centerStrength = 0.95 + f.bass * 0.6 - beatNorm * 0.2;
   mc.addBall(0.5, 0.5, 0.5, centerStrength * breath, 1.2, 0xffffff);
 
-  // orbital satellites — bass widens orbits, mid speeds them up
+  // orbital satellites — bass widens orbits, mid speeds them up.
+  // clamp orbit radius to 0.38 so balls stay safely inside the [0,1] mc domain
+  // (otherwise scale 2.6 maps them outside the domain → blob extends toward
+  // the camera and clips the near plane = 穿模 artifact).
   for (let i = 0; i < satellites.length; i += 1) {
     const sat = satellites[i];
     const phase = sat.phase + tSec * sat.speed * (1.0 + f.mid * 0.8);
-    const radius = sat.radius * (1.0 + f.bass * 0.4);
+    const radius = Math.min(0.38, sat.radius * (1.0 + f.bass * 0.4));
     const cx = 0.5 + Math.cos(phase) * radius;
     const cy = 0.5 + Math.sin(phase) * radius * Math.cos(sat.tilt);
     const cz = 0.5 + Math.sin(phase) * radius * Math.sin(sat.tilt);
@@ -162,10 +162,11 @@ export function draw(timeStamp, palette, state) {
   mc.rotation.y = tSec * 0.18;
   mc.rotation.x = Math.sin(tSec * 0.3) * 0.15;
 
-  // camera drift + bass-driven pull-in
+  // camera drift + gentle bass-driven pull-in (was 0.7 → 0.3 to keep margin
+  // from the blob bounding box so we never enter the mesh)
   camera.position.x = Math.sin(tSec * 0.25) * 0.6;
   camera.position.y = Math.cos(tSec * 0.2) * 0.4;
-  camera.position.z = 5 - f.bass * 0.7;
+  camera.position.z = 6.5 - f.bass * 0.3;
   camera.lookAt(0, 0, 0);
 
   composer.render();
