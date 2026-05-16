@@ -30,7 +30,9 @@
       </header>
 
       <section id="stageShell" class="stage-shell panel">
-        <canvas id="vjCanvas" aria-label="Reactive visuals canvas"></canvas>
+        <canvas id="vjCanvas" class="stage-layer stage-layer-2d stage-layer-active" aria-label="Reactive visuals canvas"></canvas>
+        <canvas id="vjCanvasWebGL" class="stage-layer stage-layer-webgl" aria-hidden="true"></canvas>
+        <div id="vjCanvasP5" class="stage-layer stage-layer-p5" aria-hidden="true"></div>
 
         <div class="hud">
           <div class="hud-head">

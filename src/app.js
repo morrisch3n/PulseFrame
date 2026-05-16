@@ -1,6 +1,23 @@
 const canvas = document.getElementById("vjCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
 
+const layers = {
+  "2d": canvas,
+  webgl: document.getElementById("vjCanvasWebGL"),
+  p5: document.getElementById("vjCanvasP5"),
+};
+
+let activeBackend = "2d";
+
+function switchActiveBackend(backend) {
+  if (backend === activeBackend) return;
+  Object.entries(layers).forEach(([key, el]) => {
+    if (!el) return;
+    el.classList.toggle("stage-layer-active", key === backend);
+  });
+  activeBackend = backend;
+}
+
 const ui = {
   sourceMode: document.getElementById("sourceMode"),
   deviceSelect: document.getElementById("deviceSelect"),
@@ -66,6 +83,16 @@ const scenePool = [
   "spectrum",
   "mercury",
 ];
+
+const sceneRegistry = {
+  pulse:     { backend: "2d", draw: (t, palette) => drawPulseTunnel(t, palette) },
+  particles: { backend: "2d", draw: (t, palette) => drawParticleStorm(t, palette) },
+  ribbon:    { backend: "2d", draw: (t, palette) => drawWaveRibbon(t, palette) },
+  bloom:     { backend: "2d", draw: (t, palette) => drawOrbitalBloom(t, palette) },
+  bassforge: { backend: "2d", draw: (t, palette) => drawBassForge(t, palette) },
+  spectrum:  { backend: "2d", draw: (t, palette) => drawSpectrumFlux(t, palette) },
+  mercury:   { backend: "2d", draw: (t, palette) => drawMercuryScene(t, palette), skipBandOverlay: true },
+};
 
 const PRESET_STORAGE_KEY = "aivj_visual_presets_v1";
 
@@ -654,6 +681,12 @@ function resizeCanvas() {
   canvas.width = Math.floor(state.width * state.dpr);
   canvas.height = Math.floor(state.height * state.dpr);
   ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+  Object.values(sceneRegistry).forEach((entry) => {
+    if (entry.initialized && typeof entry.resize === "function") {
+      entry.resize({ width: state.width, height: state.height, dpr: state.dpr });
+    }
+  });
 }
 
 function updateSourceFields() {
@@ -1548,33 +1581,27 @@ function drawIdleScreen(timeStamp, palette) {
 
 function drawActiveScene(timeStamp, deltaMs) {
   const palette = getPalette();
-  drawBackdrop(timeStamp, palette);
-
   const scene = ui.sceneSelect.value;
-  let useDefaultBandOverlay = true;
+  const entry = sceneRegistry[scene] || sceneRegistry.pulse;
 
-  if (scene === "pulse") {
-    drawPulseTunnel(timeStamp, palette);
-  } else if (scene === "particles") {
-    drawParticleStorm(timeStamp, palette);
-  } else if (scene === "ribbon") {
-    drawWaveRibbon(timeStamp, palette);
-  } else if (scene === "bloom") {
-    drawOrbitalBloom(timeStamp, palette);
-  } else if (scene === "bassforge") {
-    drawBassForge(timeStamp, palette);
-  } else if (scene === "mercury") {
-    drawMercuryScene(timeStamp, palette);
-    useDefaultBandOverlay = false;
-  } else {
-    drawSpectrumFlux(timeStamp, palette);
+  switchActiveBackend(entry.backend);
+
+  if (entry.backend === "2d") {
+    drawBackdrop(timeStamp, palette);
+    entry.draw(timeStamp, palette, state.features, deltaMs);
+    if (!entry.skipBandOverlay) {
+      drawBandReactOverlay(timeStamp, palette);
+    }
+    drawTextBursts(deltaMs, palette);
+    drawVignette(palette);
+    return;
   }
 
-  if (useDefaultBandOverlay) {
-    drawBandReactOverlay(timeStamp, palette);
+  if (!entry.initialized && typeof entry.init === "function") {
+    entry.init({ layers, state, palette });
+    entry.initialized = true;
   }
-  drawTextBursts(deltaMs, palette);
-  drawVignette(palette);
+  entry.draw(timeStamp, palette, state.features, deltaMs);
 }
 
 function updateHud() {
