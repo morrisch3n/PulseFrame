@@ -46,8 +46,10 @@ export function init({ layers }) {
   fillLight.position.set(-3, -1, 2);
   scene.add(fillLight);
 
-  // resolution 22 — 22³ = 10,648 cells (10x fewer than the original 48³ = 110k)
-  const resolution = 22;
+  // resolution 32 — 32³ = 32,768 cells. Middle ground: smooth silhouette
+  // (no visible polygonal edges) while still ~3.4x cheaper than the original 48³.
+  // Lower than 28 starts to show facets on the blob outline.
+  const resolution = 32;
 
   // MeshPhongMaterial: specular highlights without PBR cost — bloom picks up
   // the specular pop to create the halo. Sweet spot for quality vs perf.
@@ -68,7 +70,10 @@ export function init({ layers }) {
   // multi-pass blur is now the dominant cost (but acceptable).
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.40, 0.55);
+  // radius 0.50 — softer bloom helps blur the silhouette edge a touch,
+  // hides any residual faceting at resolution 32. Still narrower than the
+  // original 0.7 so the dark-border artifact stays away.
+  bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.50, 0.55);
   composer.addPass(bloom);
 
   // 5 orbital satellites (was 8) — fewer addBall calls per frame
