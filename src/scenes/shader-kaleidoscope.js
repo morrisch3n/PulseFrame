@@ -17,6 +17,9 @@ const FRAGMENT = /* glsl */ `
   uniform float u_mid;
   uniform float u_high;
   uniform float u_beat;
+  uniform float u_sectionEnergy;
+  uniform float u_beatPhase;
+  uniform float u_bpm;
   uniform vec3  u_paletteA;
   uniform vec3  u_paletteB;
   uniform vec3  u_paletteC;
@@ -80,8 +83,10 @@ const FRAGMENT = /* glsl */ `
     vec2 uv = (vUv - 0.5) * 2.0;
     uv.x *= u_resolution.x / u_resolution.y;
 
-    // BASS → uniform breathing scale (kick = image inhales)
-    float scale = 1.0 - u_bass * 0.14;
+    // BASS → continuous breathing scale.
+    // BEAT phase → per-beat throb (one inhale-exhale per beat, ~4% amplitude).
+    float beatThrob = sin(u_beatPhase * TAU) * 0.04;
+    float scale = 1.0 - u_bass * 0.14 + beatThrob;
     uv *= scale;
 
     float r = length(uv);
@@ -92,8 +97,10 @@ const FRAGMENT = /* glsl */ `
     float segAngle = TAU / SEGMENTS;
     float folded = abs(mod(theta + segAngle * 0.5, segAngle) - segAngle * 0.5);
 
-    // MID → rotation speed (baseline 0.18, mid pushes up to ~0.48)
-    float t = u_time * (0.18 + u_mid * 0.30);
+    // baseline rotation speed: BPM-locked when detected, fallback to constant.
+    // 120 BPM → 0.18; 140 BPM → 0.21; 90 BPM → 0.135.
+    float baseSpeed = u_bpm > 30.0 ? (u_bpm / 120.0) * 0.18 : 0.18;
+    float t = u_time * (baseSpeed + u_mid * 0.30);
 
     // primary spiral pattern — 2 sine layers, smooth
     float arm1 = sin(folded * 7.0 + r * 8.0 - t * 1.7);
@@ -119,17 +126,19 @@ const FRAGMENT = /* glsl */ `
     float ripple = exp(-ripplePos * ripplePos * 8.0) * u_beat * 0.45;
     col += u_paletteA * ripple;
 
-    // gentle saturation lift on beat (v2 was 0.28, now 0.10)
+    // saturation: section-aware base + beat lift.
+    // verse (low sectionEnergy) → muted; chorus (high sectionEnergy) → vivid.
     vec3 hsl = rgb2hsl(col);
-    hsl.y = clamp(hsl.y + u_beat * 0.10, 0.0, 1.0);
+    hsl.y = clamp(hsl.y * (0.78 + u_sectionEnergy * 0.40) + u_beat * 0.10, 0.0, 1.0);
     col = hsl2rgb(hsl);
 
     // BASS → center glow (kick = warm center light)
     float centerGlow = (1.0 - smoothstep(0.0, 0.6, r)) * u_bass * 0.08;
     col += u_paletteA * centerGlow;
 
-    // soft outer vignette
-    col *= 1.0 - smoothstep(0.85, 1.5, r);
+    // SECTION → overall brightness shaped by phrase-level intensity.
+    // ~0.65 when section is silent / verse, ~1.25 in chorus / drop.
+    col *= 0.65 + u_sectionEnergy * 0.65;
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -163,6 +172,9 @@ export function init({ layers }) {
       u_mid:       { value: 0 },
       u_high:      { value: 0 },
       u_beat:      { value: 0 },
+      u_sectionEnergy: { value: 0 },
+      u_beatPhase: { value: 0 },
+      u_bpm:       { value: 0 },
       u_paletteA:  { value: new THREE.Color() },
       u_paletteB:  { value: new THREE.Color() },
       u_paletteC:  { value: new THREE.Color() },
@@ -192,6 +204,18 @@ export function draw(timeStamp, palette, state) {
   u.u_mid.value  = state.features.mid;
   u.u_high.value = state.features.high;
   u.u_beat.value = Math.min(state.beatPulse, 1.5) / 1.5;
+  u.u_sectionEnergy.value = state.sectionEnv;
+  u.u_bpm.value = state.bpm || 0;
+
+  // beatPhase: 0→1 across current beat period when BPM is detected
+  let beatPhase = 0;
+  if (state.bpm > 30 && state.lastBeatAt > 0) {
+    const beatPeriod = 60000 / state.bpm;
+    const elapsed = (timeStamp - state.lastBeatAt) % beatPeriod;
+    beatPhase = elapsed / beatPeriod;
+  }
+  u.u_beatPhase.value = beatPhase;
+
   u.u_paletteA.value.set(palette.accentA);
   u.u_paletteB.value.set(palette.accentB);
   u.u_paletteC.value.set(palette.accentC);

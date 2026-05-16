@@ -1,4 +1,5 @@
 import * as kaleidoscope from './scenes/shader-kaleidoscope.js';
+import * as voxelField from './scenes/voxel-field.js';
 
 const canvas = document.getElementById("vjCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -10,6 +11,7 @@ const layers = {
 };
 
 let activeBackend = "2d";
+let previousSceneKey = null;
 
 function switchActiveBackend(backend) {
   if (backend === activeBackend) return;
@@ -18,6 +20,15 @@ function switchActiveBackend(backend) {
     el.classList.toggle("stage-layer-active", key === backend);
   });
   activeBackend = backend;
+}
+
+function tearDownScene(sceneKey) {
+  if (!sceneKey) return;
+  const entry = sceneRegistry?.[sceneKey];
+  if (!entry || !entry.initialized) return;
+  if (entry.backend === "2d") return;
+  if (typeof entry.destroy === "function") entry.destroy();
+  entry.initialized = false;
 }
 
 const ui = {
@@ -75,6 +86,7 @@ const sceneNames = {
   spectrum: "Spectrum Flux",
   mercury: "Mercury Lattice",
   kaleidoscope: "Kaleidoscope",
+  voxelfield: "Voxel Field",
 };
 
 const scenePool = [
@@ -86,6 +98,7 @@ const scenePool = [
   "spectrum",
   "mercury",
   "kaleidoscope",
+  "voxelfield",
 ];
 
 const sceneRegistry = {
@@ -102,6 +115,13 @@ const sceneRegistry = {
     draw: kaleidoscope.draw,
     resize: kaleidoscope.resize,
     destroy: kaleidoscope.destroy,
+  },
+  voxelfield: {
+    backend: "webgl",
+    init: voxelField.init,
+    draw: voxelField.draw,
+    resize: voxelField.resize,
+    destroy: voxelField.destroy,
   },
 };
 
@@ -229,6 +249,7 @@ const state = {
     flux: 0,
     rms: 0,
   },
+  sectionEnv: 0,
 };
 
 function clamp(value, min, max) {
@@ -761,6 +782,7 @@ function clearAudioData() {
   state.features.energy = 0;
   state.features.flux = 0;
   state.features.rms = 0;
+  state.sectionEnv = 0;
 }
 
 function bandEnergy(startHz, endHz) {
@@ -820,6 +842,12 @@ function updateAudioFeatures(timeStamp) {
   state.features.energy = clamp(energy, 0, 1);
   state.features.flux = clamp(flux * 3.8, 0, 1);
   state.features.rms = clamp(rms * 2.2, 0, 1);
+
+  // section envelope — slow energy follower (~1s attack, ~3s decay)
+  // tracks phrase-level intensity for verse/chorus differentiation
+  const sectionTarget = state.features.energy;
+  const sectionRate = sectionTarget > state.sectionEnv ? 0.020 : 0.0055;
+  state.sectionEnv += (sectionTarget - state.sectionEnv) * sectionRate;
 
   state.energyHistory.push(state.features.energy);
   if (state.energyHistory.length > 120) {
@@ -1592,8 +1620,13 @@ function drawIdleScreen(timeStamp, palette) {
 
 function drawActiveScene(timeStamp, deltaMs) {
   const palette = getPalette();
-  const scene = ui.sceneSelect.value;
-  const entry = sceneRegistry[scene] || sceneRegistry.pulse;
+  const sceneKey = ui.sceneSelect.value;
+  const entry = sceneRegistry[sceneKey] || sceneRegistry.pulse;
+
+  if (previousSceneKey && previousSceneKey !== sceneKey) {
+    tearDownScene(previousSceneKey);
+  }
+  previousSceneKey = sceneKey;
 
   switchActiveBackend(entry.backend);
 
