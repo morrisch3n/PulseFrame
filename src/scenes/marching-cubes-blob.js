@@ -32,7 +32,7 @@ export function init({ layers }) {
   renderer.setClearColor(0x000000, 1);
 
   scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x000000, 0.18);
+  scene.fog = new THREE.FogExp2(0x000000, 0.08);
 
   camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 30);
   camera.position.set(0, 0, 5);
@@ -45,21 +45,28 @@ export function init({ layers }) {
   fillLight.position.set(-3, -1, 2);
   scene.add(fillLight);
 
-  const resolution = 48;
+  // resolution 36 instead of 48 — 2.4x fewer voxel cells per frame
+  const resolution = 36;
+  // dropped metalness 0.85 → 0.55: without an envMap, high metalness reflects
+  // the (pure black) scene background and the blob looks dark + lifeless.
+  // Lower metalness puts more weight on the diffuse term so directional lights
+  // actually paint the surface.
   material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    metalness: 0.85,
-    roughness: 0.18,
-    envMapIntensity: 1.2,
+    metalness: 0.55,
+    roughness: 0.24,
+    envMapIntensity: 1.0,
   });
   mc = new MarchingCubes(resolution, material, true, true, 100000);
-  mc.scale.set(2.4, 2.4, 2.4);
+  mc.scale.set(3.4, 3.4, 3.4);   // fill more of frame so empty bg shrinks
   mc.isolation = 80;
   scene.add(mc);
 
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.7, 0.55);
+  // bloom radius 0.7 → 0.40: narrower blur means kernel doesn't sample as
+  // many off-canvas (black) texels, removes the dark border artifact.
+  bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.40, 0.55);
   composer.addPass(bloom);
 
   satellites = [];
