@@ -1,0 +1,19 @@
+{
+  "name": "pulseframe",
+  "version": "0.2.0",
+  "description": "Browser-based real-time VJ engine that turns live audio and sound files into reactive visuals.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^5.4.10"
+  },
+  "dependencies": {
+    "three": "^0.165.0",
+    "p5": "^1.11.0"
+  }
+}
