@@ -16,7 +16,7 @@
 
 ---
 
-## What I built (six standalone demos in this folder)
+## What I built (eight standalone demos in this folder)
 
 | # | File | Engine | Difficulty | What it shows |
 |---|------|--------|------------|---------------|
@@ -26,6 +26,8 @@
 | 4 | `light-beams.html` | Three.js | 3 | **The "you can see the music" champion** per the research. 36 vertical light shafts on an arc, each one = an FFT band. Concert lighting metaphor reads as music in &lt;2 seconds. |
 | 5 | `feedback-echo.html` | Three.js | 2 | Hydra-style temporal accumulator. Each frame samples the previous (zoomed + rotated) and overlays fresh audio primitives. None of PulseFrame's existing scenes do frame feedback — this is an entirely new aesthetic category. |
 | 6 | `babylonjs-storm.html` | Babylon.js | 2 | Babylon's `GPUParticleSystem` at 200k particles, with `DefaultRenderingPipeline` for bloom + chromatic aberration. Side-by-side comparison with Three.js — same use case, ~10× less code. |
+| 7 | `marching-cubes-blob.html` | Three.js | 2 | Mercury liquid blob (Three.js `MarchingCubes`) with 8 orbital satellites. Beats spawn expanding 6-ball rings that absorb back into the main mass. Topology changes every frame — fundamentally different from any fixed-mesh scene. |
+| 8 | `ascii-overlay.html` | Three.js | 1 | Audio-reactive torus knot re-rendered through `AsciiEffect`. Acts as a "style mode" — proves any existing PulseFrame scene could be toggled into ASCII/terminal aesthetic almost for free. |
 
 Each demo: open in browser, click `Mic input` button OR pick an audio file, watch.
 

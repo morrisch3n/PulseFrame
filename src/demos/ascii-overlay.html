@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Demo · ASCII Overlay</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; color: #fff; }
+      /* AsciiEffect's div needs careful CSS so the ASCII characters tile correctly */
+      #scene-host { position: fixed; inset: 0; }
+      #scene-host > div, #scene-host pre {
+        background: #000;
+        color: #fff;
+        font-family: 'IBM Plex Mono', 'Menlo', 'Courier New', monospace !important;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scene-host"></div>
+    <script type="module">
+      import * as THREE from 'three';
+      import { AsciiEffect } from 'three/examples/jsm/effects/AsciiEffect.js';
+      import { AudioReactor, mountControls } from './_audio.js';
+
+      const reactor = new AudioReactor();
+      const ui = mountControls(reactor, { title: 'ASCII Overlay', defaultPalette: 'mono' });
+
+      const sceneHost = document.getElementById('scene-host');
+
+      // create a hidden WebGL renderer — ASCII effect samples from it
+      const renderer = new THREE.WebGLRenderer({ antialias: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      // ASCII charset — from sparse to dense.
+      // Luminance maps roughly to character density: dark → space, bright → @
+      const effect = new AsciiEffect(renderer, ' .:-+*=%@#', { invert: true, resolution: 0.12 });
+      effect.setSize(window.innerWidth, window.innerHeight);
+      effect.domElement.style.color = '#ffffff';
+      effect.domElement.style.backgroundColor = '#000000';
+      sceneHost.appendChild(effect.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x000000);
+
+      const camera = new THREE.PerspectiveCamera(
+        50,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        100,
+      );
+      camera.position.set(0, 0, 4.5);
+
+      // ---- the hero shape: a Torus Knot, very ASCII-friendly silhouette ----
+      const geo = new THREE.TorusKnotGeometry(0.85, 0.32, 200, 32);
+      const material = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.18,
+        metalness: 0.05,
+        emissive: 0x000000,
+      });
+      const knot = new THREE.Mesh(geo, material);
+      scene.add(knot);
+
+      // lighting — strong contrast so ASCII character density readable
+      scene.add(new THREE.AmbientLight(0x111111, 0.4));
+      const key = new THREE.DirectionalLight(0xffffff, 2.4);
+      key.position.set(3, 3, 3);
+      scene.add(key);
+      const rim = new THREE.DirectionalLight(0xffffff, 1.0);
+      rim.position.set(-3, -2, -3);
+      scene.add(rim);
+
+      function resize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        renderer.setSize(w, h);
+        effect.setSize(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', resize);
+
+      let rotX = 0, rotY = 0;
+      function loop(t) {
+        reactor.update();
+        const f = reactor.features;
+        const palette = ui.getPalette();
+
+        // BASS → emissive (more bass = scene brightens, more dense ASCII chars appear)
+        material.emissive.setStyle(palette.a);
+        material.emissive.multiplyScalar(f.bass * 0.55 + reactor.beatPulse * 0.4);
+
+        // BASS → mesh scale pulse
+        const s = 1.0 + f.bass * 0.18 + reactor.beatPulse * 0.08;
+        knot.scale.set(s, s, s);
+
+        // MID → rotation speed
+        rotX += 0.005 + f.mid * 0.018;
+        rotY += 0.003 + f.mid * 0.012;
+        knot.rotation.set(rotX, rotY, 0);
+
+        // HIGH → roughness (more high = more glossy = more luminance spikes = sparkly chars)
+        material.roughness = 0.6 - f.high * 0.5;
+
+        // section drives overall ambient brightness → varies global char density
+        scene.children.forEach((obj) => {
+          if (obj.isAmbientLight) obj.intensity = 0.25 + reactor.sectionEnv * 0.4;
+        });
+
+        // tint the ASCII text color from palette — chorus = warmer, verse = cooler
+        const tint = new THREE.Color(palette.b).lerp(new THREE.Color(palette.a), reactor.sectionEnv);
+        effect.domElement.style.color = '#' + tint.getHexString();
+
+        effect.render(scene, camera);
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    </script>
+  </body>
+</html>

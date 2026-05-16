@@ -63,7 +63,7 @@
     <div class="wrap">
       <h1>PulseFrame · Visual Exploration Demos</h1>
       <p class="lead">
-        Six standalone audio-reactive sketches exploring techniques that aren't (yet) in PulseFrame's main scene library.
+        Eight standalone audio-reactive sketches exploring techniques that aren't (yet) in PulseFrame's main scene library.
         Click any card to launch. Each demo has a controls overlay — start with mic input or upload an audio file.
       </p>
       <p class="meta">Built 2026-05-16 · independent from main app bundle</p>
@@ -156,6 +156,36 @@
           <div class="card-tech">
             <strong>Mapping:</strong> bass → emit rate + gravity intensity, mid → spread width, high → particle size, beat → bloom surge.<br/>
             <strong>Technique:</strong> Babylon.js <code>GPUParticleSystem</code> + <code>DefaultRenderingPipeline</code> (bloom + chromatic aberration + image processing).
+          </div>
+        </a>
+
+        <a class="card" href="marching-cubes-blob.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-2">Diff 2 / Isosurface</span>
+          </div>
+          <div class="card-title">Marching Cubes Blob</div>
+          <p class="card-desc">
+            Mercury-liquid central blob with 8 orbital satellites; each beat spawns a ring of 6 expanding satellite balls that get absorbed back into the main mass. Single isosurface, topology changing every frame.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → central blob strength + size, mid → satellite orbit speed, high → satellite particle size, beat → expanding 6-ball ring.<br/>
+            <strong>Technique:</strong> Three.js <code>MarchingCubes</code> + glossy <code>MeshStandardMaterial</code> (metalness 0.85) + bloom.
+          </div>
+        </a>
+
+        <a class="card" href="ascii-overlay.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-1">Diff 1 / Style mode</span>
+          </div>
+          <div class="card-title">ASCII Overlay</div>
+          <p class="card-desc">
+            A rotating audio-reactive torus knot re-rendered through Three.js's <code>AsciiEffect</code> — luminance mapped to character density. Acts as a "style mode" that could overlay any existing PulseFrame scene.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → emissive brightness (more chars), mid → rotation speed, high → roughness (sparkles), section → palette warmth.<br/>
+            <strong>Technique:</strong> <code>AsciiEffect</code> wrapping a standard scene render. ~80 LOC.
           </div>
         </a>
       </div>
