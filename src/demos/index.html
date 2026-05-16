@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseFrame · Visual Demos</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0; padding: 0; min-height: 100vh;
+        background: radial-gradient(ellipse at top, #1a0828 0%, #060008 60%, #000000 100%);
+        color: #f0eef5;
+        font-family: -apple-system, system-ui, sans-serif;
+      }
+      .wrap { max-width: 1100px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+      h1 { font-size: 2.4rem; margin: 0 0 0.5rem; letter-spacing: -0.02em; font-weight: 800; }
+      .lead { color: #b0a6c2; font-size: 1.05rem; margin: 0 0 0.5rem; line-height: 1.5; }
+      .meta { color: #7a7290; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 2.5rem; }
+
+      .grid {
+        display: grid; gap: 1.2rem;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      }
+      a.card {
+        display: block; text-decoration: none; color: inherit;
+        background: rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 0.8rem;
+        padding: 1.2rem 1.3rem;
+        transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+      }
+      a.card:hover {
+        transform: translateY(-2px);
+        border-color: rgba(255,255,255,0.22);
+        background: rgba(255,255,255,0.08);
+      }
+      .tag {
+        display: inline-block;
+        font-size: 0.66rem; font-weight: 700;
+        letter-spacing: 0.08em; text-transform: uppercase;
+        padding: 0.18rem 0.55rem; border-radius: 0.3rem;
+        background: rgba(255,255,255,0.10);
+        margin-right: 0.4rem;
+      }
+      .tag-three  { background: #1b4a64; color: #9adcff; }
+      .tag-babylon { background: #4c2454; color: #f6c2ff; }
+      .tag-difficulty-1 { background: #1e4a25; color: #b3f4be; }
+      .tag-difficulty-2 { background: #1e4a25; color: #b3f4be; }
+      .tag-difficulty-3 { background: #5c4c12; color: #f7e487; }
+      .tag-difficulty-4 { background: #5e2418; color: #ffb8a9; }
+
+      .card-title { font-size: 1.05rem; font-weight: 700; margin: 0.8rem 0 0.5rem; }
+      .card-desc { color: #b8b0c8; font-size: 0.88rem; line-height: 1.4; margin: 0 0 0.5rem; }
+      .card-tech { color: #807799; font-size: 0.78rem; line-height: 1.45; margin-top: 0.7rem;
+        border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.7rem; }
+      h2 { font-size: 1.2rem; margin: 2.5rem 0 1rem; letter-spacing: -0.01em; }
+      .note { color: #b0a6c2; font-size: 0.92rem; line-height: 1.55; }
+      .note a { color: #b3dcff; }
+      code { background: rgba(255,255,255,0.10); padding: 0.05rem 0.4rem; border-radius: 0.25rem; font-size: 0.85em; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>PulseFrame · Visual Exploration Demos</h1>
+      <p class="lead">
+        Six standalone audio-reactive sketches exploring techniques that aren't (yet) in PulseFrame's main scene library.
+        Click any card to launch. Each demo has a controls overlay — start with mic input or upload an audio file.
+      </p>
+      <p class="meta">Built 2026-05-16 · independent from main app bundle</p>
+
+      <div class="grid">
+        <a class="card" href="raymarched-tunnel.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-3">Diff 3 / Shader</span>
+          </div>
+          <div class="card-title">Ray-marched Tunnel</div>
+          <p class="card-desc">
+            Camera flies forward through a procedural twisted petal-tube. 3D depth illusion driven entirely by a single fragment shader — no geometry uploaded.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → tube width, mid → twist rate, high → palette shift, beat → forward speed boost.<br/>
+            <strong>Technique:</strong> SDF ray marching, normal estimation, fresnel rim glow.
+          </div>
+        </a>
+
+        <a class="card" href="morphing-sphere.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-3">Diff 3 / Vertex</span>
+          </div>
+          <div class="card-title">Morphing Icosphere</div>
+          <p class="card-desc">
+            Single high-poly sphere whose vertices displace via 3D simplex noise + audio. Beats trigger an outward push, bass pumps overall displacement, high adds fine jitter.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → displacement scale, mid → noise frequency, high → jitter, beat → outward push, section → brightness + bloom.<br/>
+            <strong>Technique:</strong> vertex shader Ashima 3D simplex noise + UnrealBloomPass.
+          </div>
+        </a>
+
+        <a class="card" href="gpu-lattice.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-2">Diff 2 / GPU</span>
+          </div>
+          <div class="card-title">GPU Lattice Field</div>
+          <p class="card-desc">
+            50,000 points arranged as a 3D structured lattice. Vertex shader deforms positions per-frame — bass radial pump, beat expanding wave, mid layer rotation, high jitter. CPU zero overhead.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → radial expansion + camera pull, mid → rotation per Z-slice, high → per-point jitter, beat → outward wave from origin.<br/>
+            <strong>Technique:</strong> Three.js Points + custom vertex shader, additive blending, bloom.
+          </div>
+        </a>
+
+        <a class="card" href="light-beams.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-3">Diff 3 / Concert</span>
+          </div>
+          <div class="card-title">Light Beam Forest</div>
+          <p class="card-desc">
+            36 vertical light shafts arranged on an arc. Each beam = one FFT band, height &amp; brightness = bin amplitude. Concert-lighting metaphor — most intuitive "you can see the music" mapping in this set.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> spectrum bin → beam height, palette tint scales left-warm to right-cool, beat → bloom strength surge.<br/>
+            <strong>Technique:</strong> InstancedMesh of additive-blend billboard quads, custom radial-falloff fragment, fast-attack / slow-decay envelope per beam.
+          </div>
+        </a>
+
+        <a class="card" href="feedback-echo.html">
+          <div>
+            <span class="tag tag-three">Three.js</span>
+            <span class="tag tag-difficulty-2">Diff 2 / Feedback</span>
+          </div>
+          <div class="card-title">Feedback Echo Loop</div>
+          <p class="card-desc">
+            Hydra-style temporal accumulator. Each frame samples the previous frame (zoomed + rotated) and overlays a fresh audio-reactive primitive. Infinite tunnel trails. No existing PulseFrame scene uses frame feedback.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → zoom rate, mid → rotation rate, high → hue rotation per frame, beat → expanding ring primitive.<br/>
+            <strong>Technique:</strong> Ping-pong WebGLRenderTargets, HSV hue rotation, additive overlay.
+          </div>
+        </a>
+
+        <a class="card" href="babylonjs-storm.html">
+          <div>
+            <span class="tag tag-babylon">Babylon.js</span>
+            <span class="tag tag-difficulty-2">Diff 2 / GPU</span>
+          </div>
+          <div class="card-title">Babylon · 200k GPU Particle Storm</div>
+          <p class="card-desc">
+            <code>GPUParticleSystem</code> at 200k particles with built-in emit-box + gravity + bloom + chromatic aberration. Demonstrates Babylon's distinctive turnkey API — Three.js requires writing this from scratch.
+          </p>
+          <div class="card-tech">
+            <strong>Mapping:</strong> bass → emit rate + gravity intensity, mid → spread width, high → particle size, beat → bloom surge.<br/>
+            <strong>Technique:</strong> Babylon.js <code>GPUParticleSystem</code> + <code>DefaultRenderingPipeline</code> (bloom + chromatic aberration + image processing).
+          </div>
+        </a>
+      </div>
+
+      <h2>How to read these</h2>
+      <p class="note">
+        Each demo is a single self-contained <code>.html</code> file. They share <code>_audio.js</code> (the analyser + UI helper)
+        but don't share Three.js / Babylon scene code with the main PulseFrame app. They <strong>don't affect</strong>
+        the production bundle — they're served by Vite in dev only.
+      </p>
+      <p class="note">
+        Comparison notes &amp; recommendations for what to pull into PulseFrame proper:
+        <a href="./RESEARCH_NOTES.md">RESEARCH_NOTES.md</a>
+      </p>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Demo · GPU Lattice Field</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module">
+      import * as THREE from 'three';
+      import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+      import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+      import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+      import { AudioReactor, mountControls } from './_audio.js';
+
+      const reactor = new AudioReactor();
+      const ui = mountControls(reactor, { title: 'GPU Lattice Field (50k pts)', defaultPalette: 'cyan' });
+
+      const canvas = document.getElementById('c');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x000000, 0.06);
+
+      const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 80);
+      camera.position.set(0, 4, 10);
+      camera.lookAt(0, 0, 0);
+
+      // ---- build lattice: 50 x 50 x 20 = 50,000 points centered at origin ----
+      const NX = 50, NY = 50, NZ = 20;
+      const COUNT = NX * NY * NZ;
+      const positions = new Float32Array(COUNT * 3);
+      const ids = new Float32Array(COUNT);
+      let idx = 0;
+      for (let z = 0; z < NZ; z += 1) {
+        for (let y = 0; y < NY; y += 1) {
+          for (let x = 0; x < NX; x += 1) {
+            const fx = (x / (NX - 1) - 0.5) * 7;
+            const fy = (y / (NY - 1) - 0.5) * 7;
+            const fz = (z / (NZ - 1) - 0.5) * 3;
+            positions[idx * 3]     = fx;
+            positions[idx * 3 + 1] = fy;
+            positions[idx * 3 + 2] = fz;
+            ids[idx] = idx / COUNT;
+            idx += 1;
+          }
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('aId', new THREE.BufferAttribute(ids, 1));
+
+      const uniforms = {
+        u_time:    { value: 0 },
+        u_bass:    { value: 0 },
+        u_mid:     { value: 0 },
+        u_high:    { value: 0 },
+        u_beat:    { value: 0 },
+        u_section: { value: 0 },
+        u_camDist: { value: 10 },
+        u_palA:    { value: new THREE.Color() },
+        u_palB:    { value: new THREE.Color() },
+        u_palC:    { value: new THREE.Color() },
+      };
+
+      const material = new THREE.ShaderMaterial({
+        uniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */ `
+          uniform float u_time, u_bass, u_mid, u_high, u_beat, u_camDist;
+          attribute float aId;
+          varying float vId;
+          varying float vDisp;
+
+          void main() {
+            vec3 p = position;
+            float r = length(p.xy);
+            float th = atan(p.y, p.x);
+
+            // baseline gentle rotation per Z slice
+            float slice = (p.z + 1.5) / 3.0;
+            float rotAmount = u_time * 0.18 + slice * (0.6 + u_mid * 0.8);
+            float cs = cos(rotAmount), sn = sin(rotAmount);
+            vec2 xy = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y);
+            p.x = xy.x; p.y = xy.y;
+
+            // bass = radial inhale/exhale (xy plane pulled outward)
+            float radialPump = 1.0 + u_bass * 0.35;
+            p.xy *= radialPump;
+
+            // expanding beat wave from origin
+            float w = max(0.0, 1.0 - abs(r - u_beat * 4.5) * 0.7);
+            p.z += w * 0.65;
+
+            // per-point fine jitter on high freq
+            float j = sin(aId * 1543.0 + u_time * 8.0) * u_high * 0.05;
+            p += vec3(j, j * 0.6, j * 0.4);
+
+            // vertical wave that adds depth modulation
+            p.z += sin(r * 1.5 - u_time * 1.2) * 0.18 * (0.4 + u_mid);
+
+            vId = aId;
+            vDisp = length(p - position);
+
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            // point size shrinks with distance + grows with bass
+            gl_PointSize = (220.0 + u_bass * 200.0) / -mv.z;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float u_section, u_beat;
+          uniform vec3 u_palA, u_palB, u_palC;
+          varying float vId;
+          varying float vDisp;
+
+          void main() {
+            // soft circular alpha falloff per point sprite
+            vec2 uv = gl_PointCoord * 2.0 - 1.0;
+            float d = dot(uv, uv);
+            if (d > 1.0) discard;
+            float a = (1.0 - d) * 0.75;
+
+            // color: hash by id for variety, lerp through palette by displacement
+            float t = clamp(vDisp * 1.2 + vId * 0.4, 0.0, 1.0);
+            vec3 col = t < 0.5
+              ? mix(u_palB, u_palA, t * 2.0)
+              : mix(u_palA, u_palC, (t - 0.5) * 2.0);
+
+            // beat washes a brightness pulse
+            col += u_palA * u_beat * 0.4;
+
+            // section brightness modulation
+            col *= 0.55 + u_section * 0.75;
+
+            gl_FragColor = vec4(col * a, a);
+          }
+        `,
+      });
+
+      const points = new THREE.Points(geo, material);
+      scene.add(points);
+
+      // bloom pass for glow halo on bright points
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.65, 0.55, 0.5);
+      composer.addPass(bloom);
+
+      function resize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        renderer.setSize(w, h, false);
+        composer.setSize(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // slow camera orbit
+      let camAngle = 0;
+      function loop(t) {
+        reactor.update();
+        const f = reactor.features;
+
+        camAngle += 0.0015 + f.mid * 0.001;
+        const camR = 10 - f.bass * 0.6;
+        camera.position.x = Math.sin(camAngle) * camR;
+        camera.position.z = Math.cos(camAngle) * camR;
+        camera.position.y = 4 + Math.sin(camAngle * 0.5) * 0.6;
+        camera.lookAt(0, 0, 0);
+
+        const palette = ui.getPalette();
+        const u = material.uniforms;
+        u.u_time.value    = t * 0.001;
+        u.u_bass.value    = f.bass;
+        u.u_mid.value     = f.mid;
+        u.u_high.value    = f.high;
+        u.u_beat.value    = Math.min(reactor.beatPulse, 1.0);
+        u.u_section.value = reactor.sectionEnv;
+        u.u_camDist.value = camR;
+        u.u_palA.value.set(palette.a);
+        u.u_palB.value.set(palette.b);
+        u.u_palC.value.set(palette.c);
+
+        bloom.strength = 0.5 + reactor.sectionEnv * 0.45;
+
+        composer.render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    </script>
+  </body>
+</html>

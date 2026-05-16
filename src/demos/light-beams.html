@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Demo · Light Beam Forest</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module">
+      import * as THREE from 'three';
+      import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+      import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+      import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+      import { AudioReactor, mountControls } from './_audio.js';
+
+      const reactor = new AudioReactor();
+      const ui = mountControls(reactor, { title: 'Light Beam Forest', defaultPalette: 'solar' });
+
+      const canvas = document.getElementById('c');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x000000, 0.04);
+
+      const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+      camera.position.set(0, 2, 16);
+      camera.lookAt(0, 2, 0);
+
+      const BEAM_COUNT = 36;
+
+      // ---- light beam: a tall plane with a soft radial-falloff fragment shader ----
+      const beamMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          u_time: { value: 0 },
+          u_palA: { value: new THREE.Color() },
+          u_palB: { value: new THREE.Color() },
+          u_palC: { value: new THREE.Color() },
+        },
+        vertexShader: /* glsl */ `
+          attribute float aId;            // 0..1 across BEAM_COUNT
+          attribute float aIntensity;     // FFT bin amplitude
+          attribute float aHeight;        // beam height scale
+          varying float vY;
+          varying float vId;
+          varying float vIntensity;
+          void main() {
+            vY = uv.y;
+            vId = aId;
+            vIntensity = aIntensity;
+            vec3 p = position;
+            p.y *= aHeight;                // scale local Y by instance height
+            vec4 worldPos = instanceMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float u_time;
+          uniform vec3 u_palA, u_palB, u_palC;
+          varying float vY;
+          varying float vId;
+          varying float vIntensity;
+          void main() {
+            // horizontal radial falloff — center of plane is bright, edges fade
+            // uv.x is 0..1 across the beam width
+            float u = abs((vY < 0.0 ? 0.0 : 0.5));
+            // actually use gl_FragCoord-based horizontal? Easier: pass uv.
+            // we read vY only; for horizontal we need an attribute, fall back to a sin-shaped falloff
+            float xfade = 1.0; // (set externally — use plane uv via different approach)
+            // we will rely on vertex uv being passed; fallback uses vY only.
+
+            // tapered top + bottom — beam fades vertically toward both ends
+            float taper = smoothstep(0.0, 0.15, vY) * smoothstep(1.0, 0.85, vY);
+            // color by band id: low (bass) = palA warm, high = palC cool
+            vec3 col;
+            if (vId < 0.5) col = mix(u_palA, u_palB, vId * 2.0);
+            else            col = mix(u_palB, u_palC, (vId - 0.5) * 2.0);
+
+            // intensity drives alpha + brightness
+            float a = taper * vIntensity * 0.85;
+            col *= 0.6 + vIntensity * 1.5;
+            gl_FragColor = vec4(col, a);
+          }
+        `,
+      });
+
+      // Use a horizontal-radial fade via geometry UV in fragment — we need uv passed to FS.
+      // Rewrite material to use uv passing for proper horizontal falloff.
+      beamMat.vertexShader = /* glsl */ `
+        attribute float aId;
+        attribute float aIntensity;
+        attribute float aHeight;
+        varying vec2 vUv;
+        varying float vId;
+        varying float vIntensity;
+        void main() {
+          vUv = uv;
+          vId = aId;
+          vIntensity = aIntensity;
+          vec3 p = position;
+          p.y *= aHeight;
+          vec4 worldPos = instanceMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * modelViewMatrix * worldPos;
+        }
+      `;
+      beamMat.fragmentShader = /* glsl */ `
+        uniform float u_time;
+        uniform vec3 u_palA, u_palB, u_palC;
+        varying vec2 vUv;
+        varying float vId;
+        varying float vIntensity;
+        void main() {
+          // horizontal radial falloff — quadratic from x=0.5 outward
+          float dx = abs(vUv.x - 0.5) * 2.0;
+          float xFalloff = pow(max(0.0, 1.0 - dx), 2.0);
+          // vertical taper at top + bottom
+          float vT = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.80, vUv.y);
+
+          // color across band: A (warm) → B (mid) → C (cool)
+          vec3 col;
+          if (vId < 0.5) col = mix(u_palA, u_palB, vId * 2.0);
+          else            col = mix(u_palB, u_palC, (vId - 0.5) * 2.0);
+
+          float a = xFalloff * vT * vIntensity * 0.95;
+          col *= 0.55 + vIntensity * 1.5;
+          gl_FragColor = vec4(col, a);
+        }
+      `;
+      beamMat.needsUpdate = true;
+
+      // One plane geometry — a tall slim quad, billboarded by InstancedMesh placement
+      const beamGeo = new THREE.PlaneGeometry(0.45, 6, 1, 1);
+      const beams = new THREE.InstancedMesh(beamGeo, beamMat, BEAM_COUNT);
+
+      const aId = new Float32Array(BEAM_COUNT);
+      const aIntensity = new Float32Array(BEAM_COUNT);
+      const aHeight = new Float32Array(BEAM_COUNT);
+      for (let i = 0; i < BEAM_COUNT; i += 1) {
+        aId[i] = i / (BEAM_COUNT - 1);
+        aIntensity[i] = 0;
+        aHeight[i] = 1;
+      }
+      beamGeo.setAttribute('aId', new THREE.InstancedBufferAttribute(aId, 1));
+      beamGeo.setAttribute('aIntensity', new THREE.InstancedBufferAttribute(aIntensity, 1));
+      beamGeo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(aHeight, 1));
+
+      // initial positions: beams arranged on an arc so they face camera
+      const dummy = new THREE.Object3D();
+      const ARC_RADIUS = 9;
+      const ARC_SPAN = Math.PI * 0.95;
+      for (let i = 0; i < BEAM_COUNT; i += 1) {
+        const t = i / (BEAM_COUNT - 1);
+        const angle = -ARC_SPAN * 0.5 + ARC_SPAN * t;
+        const x = Math.sin(angle) * ARC_RADIUS;
+        const z = -Math.cos(angle) * ARC_RADIUS + ARC_RADIUS;
+        dummy.position.set(x, 3, z);
+        dummy.rotation.y = -angle;  // face center
+        dummy.updateMatrix();
+        beams.setMatrixAt(i, dummy.matrix);
+      }
+      beams.instanceMatrix.needsUpdate = true;
+      scene.add(beams);
+
+      // floor "stage" — a subtle plane to anchor scene
+      const floorMat = new THREE.MeshBasicMaterial({
+        color: 0x050507,
+        transparent: true,
+        opacity: 0.85,
+      });
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), floorMat);
+      floor.rotation.x = -Math.PI * 0.5;
+      floor.position.y = -0.01;
+      scene.add(floor);
+
+      // ---- bloom for the volumetric glow effect ----
+      const composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 1.4, 0.85, 0.15);
+      composer.addPass(bloom);
+
+      function resize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        renderer.setSize(w, h, false);
+        composer.setSize(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // intensities[i] is the visual amplitude (smoothed) for beam i
+      const intensities = new Float32Array(BEAM_COUNT);
+      const heights = new Float32Array(BEAM_COUNT);
+
+      function loop(t) {
+        reactor.update();
+        const f = reactor.features;
+
+        // sample FFT bin per beam — use lower 50% of spectrum for musical content
+        const freq = reactor.freqData;
+        if (freq) {
+          const usable = (freq.length * 0.5) | 0;
+          for (let i = 0; i < BEAM_COUNT; i += 1) {
+            const binIdx = ((i / BEAM_COUNT) * usable) | 0;
+            const target = freq[binIdx] / 255;
+            // fast attack, slow decay for crisp beat readout
+            const rate = target > intensities[i] ? 0.5 : 0.08;
+            intensities[i] += (target - intensities[i]) * rate;
+            const targetH = 0.4 + Math.pow(intensities[i], 1.2) * 2.5;
+            heights[i] += (targetH - heights[i]) * 0.18;
+            aIntensity[i] = intensities[i];
+            aHeight[i] = heights[i];
+          }
+          beamGeo.attributes.aIntensity.needsUpdate = true;
+          beamGeo.attributes.aHeight.needsUpdate = true;
+        }
+
+        // beat fires a sweep wave through the beams (left to right)
+        // already encoded by the per-beam FFT response; bloom modulates total glow.
+        bloom.strength = 1.1 + reactor.beatPulse * 0.9 + reactor.sectionEnv * 0.6;
+
+        // slow camera arc for parallax
+        const cT = t * 0.00007;
+        camera.position.x = Math.sin(cT) * 2.5;
+        camera.position.y = 2 + Math.cos(cT * 1.3) * 0.6;
+        camera.position.z = 16 + Math.cos(cT * 0.7) * 1.4;
+        camera.lookAt(0, 2.5, 0);
+
+        const palette = ui.getPalette();
+        beamMat.uniforms.u_time.value = t * 0.001;
+        beamMat.uniforms.u_palA.value.set(palette.a);
+        beamMat.uniforms.u_palB.value.set(palette.b);
+        beamMat.uniforms.u_palC.value.set(palette.c);
+
+        composer.render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    </script>
+  </body>
+</html>

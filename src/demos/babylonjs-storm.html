@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Demo · Babylon.js 200k Particle Storm</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module">
+      import { AudioReactor, mountControls } from './_audio.js';
+
+      const reactor = new AudioReactor();
+      const ui = mountControls(reactor, { title: 'Babylon.js · 200k Particles', defaultPalette: 'aurora' });
+
+      const canvas = document.getElementById('c');
+      // Babylon: prefer WebGPU, fall back to WebGL2 automatically via Engine class
+      const engine = new BABYLON.Engine(canvas, true, {
+        preserveDrawingBuffer: true,
+        stencil: true,
+        antialias: true,
+      });
+
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color4(0, 0, 0, 1);
+
+      const cam = new BABYLON.ArcRotateCamera(
+        'cam',
+        -Math.PI / 2,
+        Math.PI / 2.3,
+        14,
+        BABYLON.Vector3.Zero(),
+        scene,
+      );
+      cam.attachControl(canvas, true);
+      cam.lowerRadiusLimit = 6;
+      cam.upperRadiusLimit = 30;
+
+      // ---- 200k GPU particle system ----
+      // (falls back to CPU ParticleSystem if WebGL2 unavailable)
+      const isGPUSupported = BABYLON.GPUParticleSystem.IsSupported;
+      const ParticleClass = isGPUSupported ? BABYLON.GPUParticleSystem : BABYLON.ParticleSystem;
+
+      const ps = new ParticleClass('storm', { capacity: 200000 }, scene);
+
+      // generate a small white circle texture for particle sprites
+      const tex = new BABYLON.DynamicTexture('dot', 64, scene, false);
+      const ctx2 = tex.getContext();
+      const grad = ctx2.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.6)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx2.fillStyle = grad;
+      ctx2.fillRect(0, 0, 64, 64);
+      tex.hasAlpha = true;
+      tex.update();
+      ps.particleTexture = tex;
+
+      ps.emitter = new BABYLON.Vector3(0, 0, 0);
+      ps.minEmitBox = new BABYLON.Vector3(-3, -0.5, -3);
+      ps.maxEmitBox = new BABYLON.Vector3(3, 0.5, 3);
+
+      ps.color1 = new BABYLON.Color4(0.43, 0.97, 1.0, 1.0);
+      ps.color2 = new BABYLON.Color4(0.66, 1.0, 0.83, 1.0);
+      ps.colorDead = new BABYLON.Color4(0.0, 0.0, 0.05, 0.0);
+
+      ps.minSize = 0.04;
+      ps.maxSize = 0.12;
+      ps.minLifeTime = 1.2;
+      ps.maxLifeTime = 2.8;
+
+      ps.emitRate = 8000;
+      ps.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+      ps.gravity = new BABYLON.Vector3(0, 0.15, 0);
+      ps.direction1 = new BABYLON.Vector3(-1, 4, -1);
+      ps.direction2 = new BABYLON.Vector3(1, 6, 1);
+      ps.minEmitPower = 0.6;
+      ps.maxEmitPower = 2.4;
+      ps.updateSpeed = 0.012;
+
+      ps.start();
+
+      // ---- Default post-processing pipeline: bloom + image processing ----
+      const pipe = new BABYLON.DefaultRenderingPipeline('default', true, scene, [cam]);
+      pipe.bloomEnabled = true;
+      pipe.bloomThreshold = 0.55;
+      pipe.bloomWeight = 0.8;
+      pipe.bloomKernel = 64;
+      pipe.bloomScale = 0.5;
+      pipe.imageProcessing.contrast = 1.6;
+      pipe.imageProcessing.exposure = 1.15;
+      pipe.chromaticAberrationEnabled = true;
+      pipe.chromaticAberration.aberrationAmount = 14;
+      pipe.fxaaEnabled = true;
+
+      function paletteToColor4(hex, alpha = 1) {
+        const h = hex.replace('#', '');
+        const r = parseInt(h.substring(0, 2), 16) / 255;
+        const g = parseInt(h.substring(2, 4), 16) / 255;
+        const b = parseInt(h.substring(4, 6), 16) / 255;
+        return new BABYLON.Color4(r, g, b, alpha);
+      }
+
+      // smooth visual envelopes so big jumps don't snap colors / counts
+      let smoothBass = 0, smoothMid = 0, smoothHigh = 0;
+
+      scene.onBeforeRenderObservable.add(() => {
+        reactor.update();
+        const f = reactor.features;
+        smoothBass = smoothBass * 0.82 + f.bass * 0.18;
+        smoothMid  = smoothMid  * 0.82 + f.mid  * 0.18;
+        smoothHigh = smoothHigh * 0.82 + f.high * 0.18;
+
+        // ---- audio drives the storm ----
+        // BASS → emit rate + gravity (kick = downpour up + thicker rain)
+        ps.emitRate = 4000 + smoothBass * 40000;
+        ps.gravity = new BABYLON.Vector3(
+          Math.sin(performance.now() * 0.0005) * smoothMid * 1.5,
+          0.4 + smoothBass * 3.0 - reactor.beatPulse * 4.5,
+          Math.cos(performance.now() * 0.0005) * smoothMid * 1.5,
+        );
+
+        // MID → emission box widens (more horizontal spread)
+        const boxW = 2 + smoothMid * 4;
+        ps.minEmitBox.x = -boxW; ps.maxEmitBox.x = boxW;
+        ps.minEmitBox.z = -boxW; ps.maxEmitBox.z = boxW;
+
+        // HIGH → particle size + brightness
+        ps.minSize = 0.04 + smoothHigh * 0.10;
+        ps.maxSize = 0.10 + smoothHigh * 0.18;
+
+        // beat triggers a brightness pop in post-fx
+        pipe.bloomWeight = 0.55 + reactor.beatPulse * 1.1 + reactor.sectionEnv * 0.5;
+        pipe.imageProcessing.exposure = 1.05 + reactor.beatPulse * 0.4;
+
+        // section drives bloom kernel for chorus halo expansion
+        pipe.bloomScale = 0.4 + reactor.sectionEnv * 0.3;
+
+        // palette-driven particle colors
+        const palette = ui.getPalette();
+        ps.color1 = paletteToColor4(palette.b, 1);
+        ps.color2 = paletteToColor4(palette.a, 1);
+
+        // slow camera orbit + bass-driven zoom-in
+        cam.alpha += 0.0015;
+        cam.radius = 14 - smoothBass * 1.8;
+      });
+
+      engine.runRenderLoop(() => {
+        scene.render();
+      });
+
+      window.addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>
