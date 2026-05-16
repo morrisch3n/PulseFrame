@@ -1,3 +1,5 @@
+import * as kaleidoscope from './scenes/shader-kaleidoscope.js';
+
 const canvas = document.getElementById("vjCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
 
@@ -72,6 +74,7 @@ const sceneNames = {
   bassforge: "Bass Forge",
   spectrum: "Spectrum Flux",
   mercury: "Mercury Lattice",
+  kaleidoscope: "Kaleidoscope",
 };
 
 const scenePool = [
@@ -82,6 +85,7 @@ const scenePool = [
   "bassforge",
   "spectrum",
   "mercury",
+  "kaleidoscope",
 ];
 
 const sceneRegistry = {
@@ -92,6 +96,13 @@ const sceneRegistry = {
   bassforge: { backend: "2d", draw: (t, palette) => drawBassForge(t, palette) },
   spectrum:  { backend: "2d", draw: (t, palette) => drawSpectrumFlux(t, palette) },
   mercury:   { backend: "2d", draw: (t, palette) => drawMercuryScene(t, palette), skipBandOverlay: true },
+  kaleidoscope: {
+    backend: "webgl",
+    init: kaleidoscope.init,
+    draw: kaleidoscope.draw,
+    resize: kaleidoscope.resize,
+    destroy: kaleidoscope.destroy,
+  },
 };
 
 const PRESET_STORAGE_KEY = "aivj_visual_presets_v1";
@@ -1588,7 +1599,7 @@ function drawActiveScene(timeStamp, deltaMs) {
 
   if (entry.backend === "2d") {
     drawBackdrop(timeStamp, palette);
-    entry.draw(timeStamp, palette, state.features, deltaMs);
+    entry.draw(timeStamp, palette, state, deltaMs);
     if (!entry.skipBandOverlay) {
       drawBandReactOverlay(timeStamp, palette);
     }
@@ -1600,8 +1611,11 @@ function drawActiveScene(timeStamp, deltaMs) {
   if (!entry.initialized && typeof entry.init === "function") {
     entry.init({ layers, state, palette });
     entry.initialized = true;
+    if (typeof entry.resize === "function") {
+      entry.resize({ width: state.width, height: state.height, dpr: state.dpr });
+    }
   }
-  entry.draw(timeStamp, palette, state.features, deltaMs);
+  entry.draw(timeStamp, palette, state, deltaMs);
 }
 
 function updateHud() {
@@ -1635,6 +1649,7 @@ function renderFrame(timeStamp) {
   const palette = getPalette();
 
   if (!state.running) {
+    switchActiveBackend("2d");
     drawIdleScreen(timeStamp, palette);
   } else {
     drawActiveScene(timeStamp, deltaMs);
