@@ -1,6 +1,4 @@
 import * as kaleidoscope from './scenes/shader-kaleidoscope.js';
-import * as voxelField from './scenes/voxel-field.js';
-import * as lightBeams from './scenes/light-beams.js';
 import * as marchingBlob from './scenes/marching-cubes-blob.js';
 import * as raymarchedTunnel from './scenes/raymarched-tunnel.js';
 
@@ -89,8 +87,6 @@ const sceneNames = {
   spectrum: "Spectrum Flux",
   mercury: "Mercury Lattice",
   kaleidoscope: "Kaleidoscope",
-  voxelfield: "Voxel Field",
-  lightbeams: "Light Beams",
   marchingblob: "Marching Blob",
   raymarched: "Ray Tunnel",
 };
@@ -104,8 +100,6 @@ const scenePool = [
   "spectrum",
   "mercury",
   "kaleidoscope",
-  "voxelfield",
-  "lightbeams",
   "marchingblob",
   "raymarched",
 ];
@@ -124,20 +118,6 @@ const sceneRegistry = {
     draw: kaleidoscope.draw,
     resize: kaleidoscope.resize,
     destroy: kaleidoscope.destroy,
-  },
-  voxelfield: {
-    backend: "webgl",
-    init: voxelField.init,
-    draw: voxelField.draw,
-    resize: voxelField.resize,
-    destroy: voxelField.destroy,
-  },
-  lightbeams: {
-    backend: "webgl",
-    init: lightBeams.init,
-    draw: lightBeams.draw,
-    resize: lightBeams.resize,
-    destroy: lightBeams.destroy,
   },
   marchingblob: {
     backend: "webgl",

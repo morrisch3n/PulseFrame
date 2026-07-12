@@ -2,7 +2,9 @@
 
 PulseFrame is a browser-based live visuals engine for audio-reactive performances and experiments. It listens to either a live audio input or a test audio file, analyzes the signal in real time with the Web Audio API, and renders animated scenes on an HTML canvas.
 
-The project is intentionally lightweight: no build step, no framework, and no backend. It can be deployed as a static site on GitHub Pages or any HTTPS static host.
+The app is fully client-side: no backend and no server-side processing — all audio analysis and rendering happen in the browser. It builds with Vite and uses Three.js (with p5.js available) for the WebGL scenes, and deploys as a static site on GitHub Pages or any HTTPS static host.
+
+> **Status:** actively iterating. The WebGL / 3D scenes in particular are a work in progress and change frequently.
 
 ## Overview
 
@@ -123,8 +125,8 @@ The main render loop is `renderFrame()`. On each frame it:
 
 Scenes come in two flavors:
 
-1. **Canvas 2D scenes** (in `app.js`): each is a `drawXxx()` function — `drawPulseTunnel`, `drawParticleStorm`, `drawWaveRibbon`, `drawOrbitalBloom`, `drawBassForge`, `drawSpectrumFlux`, `drawMercuryLattice`.
-2. **WebGL / Three.js scenes** (in `src/scenes/`): each is its own module with `init / draw / resize / destroy` exports — e.g. `shader-kaleidoscope.js`, `voxel-field.js`, `light-beams.js`, `marching-cubes-blob.js`.
+1. **Canvas 2D scenes** (in `app.js`): each is a `drawXxx()` function — `drawPulseTunnel`, `drawParticleStorm`, `drawWaveRibbon`, `drawOrbitalBloom`, `drawBassForge`, `drawSpectrumFlux`, `drawMercuryScene`.
+2. **WebGL / Three.js scenes** (in `src/scenes/`): each is its own module with `init / draw / resize / destroy` exports — `shader-kaleidoscope.js`, `marching-cubes-blob.js`, `raymarched-tunnel.js`.
 
 To add a new scene: drop a module under `src/scenes/`, register it in `sceneRegistry` + `sceneNames` + `scenePool` inside `app.js`, then add an `<option>` to the dropdown in `src/index.html`. Backends supported in the registry: `2d`, `webgl`, `p5` (the dispatcher in `drawActiveScene()` calls `switchActiveBackend()` to toggle layer visibility automatically).
 
@@ -148,12 +150,11 @@ Live interaction is handled through:
 - `Spectrum Flux`
 - `Mercury Lattice`
 
-**WebGL / Three.js**
+**WebGL / Three.js** — _work in progress, actively iterating_
 
 - `Kaleidoscope` — 8-segment fragment-shader symmetry, section-aware brightness, BPM-locked rotation
-- `Voxel Field` — 28x28 InstancedMesh FFT spectrum wall with bloom + beat ripple ring
-- `Light Beams` — 36 per-band light shafts arranged on an arc (concert-lighting metaphor)
 - `Marching Blob` — mercury-liquid central isosurface with orbital satellites + beat-triggered expanding rings
+- `Ray Tunnel` — raymarched shader tunnel driven by audio energy
 
 ## File Structure
 
